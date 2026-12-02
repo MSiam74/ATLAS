@@ -151,32 +151,19 @@ export function EnglishAcademyView({
   const gradedResult = submitted ? gradeExercises(activeExercises, answers) : null;
 
   return (
-    <div className="space-y-6">
-      {/* Academy Header & Spaced-Repetition Mode Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-            <span>English Academy</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-tabular">{lesson.dateKey}</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {lesson.cefrLevel === 'B2'
-                ? 'CEFR B2 + C2 Combined Curriculum'
-                : `CEFR ${lesson.cefrLevel} Curriculum`}
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 mt-1">
-            {studyMode === 'daily'
-              ? lesson.title
-              : studyMode === 'weekly'
-              ? `7-Day Weekly Consolidation (${reviewBundle?.lessonsIncluded || 7} Days)`
-              : `30-Day Monthly Mastery Review (${reviewBundle?.lessonsIncluded || 7} Days)`}
+    <div className="w-full space-y-5">
+      {/* Concise Academy Header & Mode Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Academy
           </h1>
+          <span className="text-xs font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+            {lesson.cefrLevel === 'B2' ? 'B2 → C2' : lesson.cefrLevel}
+          </span>
         </div>
 
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
-          {/* Daily vs Weekly vs Monthly Review Switcher */}
+        <div className="flex flex-wrap items-center gap-2">
           <div
             className="flex items-center p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
             role="group"
@@ -185,36 +172,36 @@ export function EnglishAcademyView({
             <button
               type="button"
               onClick={() => handleModeChange('daily')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
                 studyMode === 'daily'
                   ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
-              Daily Lesson
+              Daily
             </button>
             <button
               type="button"
               onClick={() => handleModeChange('weekly')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1 cursor-pointer ${
                 studyMode === 'weekly'
                   ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
-              <CalendarRange className="w-3.5 h-3.5" />
-              7-Day Review
+              <CalendarRange className="w-3 h-3" />
+              7-Day
             </button>
             <button
               type="button"
               onClick={() => handleModeChange('monthly')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
                 studyMode === 'monthly'
                   ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
-              30-Day Review
+              30-Day
             </button>
           </div>
 
@@ -222,19 +209,15 @@ export function EnglishAcademyView({
             type="button"
             disabled={isGenerating}
             onClick={() => onGenerateLesson(false)}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition whitespace-nowrap cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-            {isGenerating
-              ? 'Synthesizing Daily Cycle via Gemini...'
-              : alreadyGeneratedToday
-              ? `Today's ${lesson.cefrLevel} Cycle Active (${refreshCountdownLabel})`
-              : "Teach Me Today's Lesson"}
+            {isGenerating ? '...' : alreadyGeneratedToday ? 'Synced' : 'Teach Me'}
           </button>
         </div>
       </div>
 
-      {/* Primary Tabbed Navigation: Vocabulary | Grammar Rules | Exercises */}
+      {/* Primary Tabbed Navigation: Vocab | Grammar | Exercises */}
       <div
         role="tablist"
         aria-label="English Academy Sections"
@@ -245,36 +228,36 @@ export function EnglishAcademyView({
           role="tab"
           aria-selected={activeTab === 'vocab'}
           onClick={() => switchTab('vocab')}
-          className={`py-2.5 px-4 text-sm font-semibold rounded-lg transition whitespace-nowrap cursor-pointer ${
+          className={`py-2 px-3 text-xs font-semibold rounded-lg transition cursor-pointer ${
             activeTab === 'vocab'
               ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
-          Vocabulary ({activeVocab.length})
+          Vocab ({activeVocab.length})
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'grammar'}
           onClick={() => switchTab('grammar')}
-          className={`py-2.5 px-4 text-sm font-semibold rounded-lg transition whitespace-nowrap cursor-pointer ${
+          className={`py-2 px-3 text-xs font-semibold rounded-lg transition cursor-pointer ${
             activeTab === 'grammar'
               ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
-          Grammar Rules ({activeGrammar.length})
+          Grammar ({activeGrammar.length})
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'exercises'}
           onClick={() => switchTab('exercises')}
-          className={`py-2.5 px-4 text-sm font-semibold rounded-lg transition whitespace-nowrap cursor-pointer ${
+          className={`py-2 px-3 text-xs font-semibold rounded-lg transition cursor-pointer ${
             activeTab === 'exercises'
               ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
           Exercises ({activeExercises.length})

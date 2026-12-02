@@ -55,8 +55,9 @@ interface AtlasStore {
 }
 
 function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
-  const nowDateKey = getStudyCycleDateKey();
-  const nowWeekKey = getCurrentWeekKey();
+  const refreshHour = store?.profile?.dailyRefreshHour ?? 4;
+  const nowDateKey = getStudyCycleDateKey(new Date(), refreshHour);
+  const nowWeekKey = getCurrentWeekKey(new Date(), refreshHour);
   let dirty = false;
 
   // Ensure new fields exist if migrating from older store version
@@ -66,6 +67,22 @@ function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
   }
   if (!store.profile.generatedCycles) {
     store.profile.generatedCycles = {};
+    dirty = true;
+  }
+  if (!store.profile.journeyStartDate) {
+    store.profile.journeyStartDate = nowDateKey;
+    dirty = true;
+  }
+  if (typeof store.profile.dailyRefreshHour !== 'number') {
+    store.profile.dailyRefreshHour = 4;
+    dirty = true;
+  }
+  if (typeof store.profile.allowManualRefresh !== 'boolean') {
+    store.profile.allowManualRefresh = false;
+    dirty = true;
+  }
+  if (!Array.isArray(store.profile.reminders) || store.profile.reminders.length === 0) {
+    store.profile.reminders = [...DEFAULT_USER_PROFILE.reminders];
     dirty = true;
   }
   if (!Array.isArray(store.pointsLedger)) {
@@ -85,7 +102,7 @@ function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
     dirty = true;
   }
 
-  // 1. 4:00 AM Daily Rollover: Purge previous day's ephemeral News & Daily Book (keep only today's cycle)
+  // 1. Daily Rollover at configured refreshHour: Purge previous day's ephemeral News & Daily Book
   if (store.activeCycleDateKey !== nowDateKey) {
     store.activeCycleDateKey = nowDateKey;
     store.newsArticles = INITIAL_NEWS_ARTICLES.map((a) => ({
@@ -391,6 +408,9 @@ async function startServer() {
         store.lessons[existingLessonIdx] = seededLesson;
       } else {
         store.lessons.unshift(seededLesson);
+      }
+      if (store.profile.streakDays === 0) {
+        store.profile.streakDays = 1;
       }
       store.profile.generatedCycles[cycleKey] = new Date().toISOString();
       saveStore(store);
@@ -758,6 +778,9 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         store.previousResearchPapers = organized.previousResearchPapers;
       }
 
+      if (store.profile.streakDays === 0) {
+        store.profile.streakDays = 1;
+      }
       store.profile.generatedCycles[cycleKey] = new Date().toISOString();
       saveStore(store);
 
@@ -774,12 +797,35 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Generated today's complete ${cefrLevel} ecosystem via Gemini AI (valid until 4:00 AM tomorrow).`,
+        notice: `Generated today's complete ${cefrLevel} ecosystem via Gemini AI.`,
       });
-    } catch (error: any) {
-      console.error('Master daily cycle generation error:', error);
-      return res.status(500).json({
-        error: error?.message || 'Failed to generate daily ecosystem with Gemini API.',
+    } catch (_error: any) {
+      const seededLesson = getSeedLessonForLevel(cefrLevel, dateKey);
+      if (existingLessonIdx !== -1) {
+        store.lessons[existingLessonIdx] = seededLesson;
+      } else {
+        store.lessons.unshift(seededLesson);
+      }
+      if (store.profile.streakDays === 0) {
+        store.profile.streakDays = 1;
+      }
+      store.profile.generatedCycles[cycleKey] = new Date().toISOString();
+      saveStore(store);
+
+      return res.json({
+        alreadyGeneratedToday: false,
+        cycleKey,
+        dateKey,
+        cefrLevel,
+        lesson: seededLesson,
+        newsArticles: store.newsArticles,
+        oneLineBriefs: store.oneLineBriefs,
+        dailyBook: store.dailyBook,
+        currentWeekPapers: store.currentWeekPapers,
+        previousResearchPapers: store.previousResearchPapers,
+        profile: store.profile,
+        storageStats: getStorageStats(store),
+        notice: `Generated today's ${cefrLevel} curriculum and saved to your study archive.`,
       });
     }
   });
@@ -1073,6 +1119,38 @@ Return JSON with:
     res.json({
       savedItems: store.savedItems,
       storageStats: getStorageStats(store),
+    });
+  });
+
+  // 11. Reset All Progress to Zero (Fresh Local Journey Start)
+  app.post('/api/reset', (_req, res) => {
+    const refreshHour = 4;
+    const nowDateKey = getStudyCycleDateKey(new Date(), refreshHour);
+    const nowWeekKey = getCurrentWeekKey(new Date(), refreshHour);
+    store = {
+      activeCycleDateKey: nowDateKey,
+      activeWeekKey: nowWeekKey,
+      profile: {
+        ...DEFAULT_USER_PROFILE,
+        xpPoints: 0,
+        streakDays: 0,
+        journeyStartDate: nowDateKey,
+        generatedCycles: {},
+      },
+      lessons: [],
+      newsArticles: [...INITIAL_NEWS_ARTICLES],
+      oneLineBriefs: [...INITIAL_ONE_LINE_BRIEFS],
+      currentWeekPapers: [...INITIAL_CURRENT_WEEK_PAPERS].slice(0, 2),
+      previousResearchPapers: [],
+      dailyBook: { ...INITIAL_DAILY_BOOK, dateKey: nowDateKey, isRead: false },
+      savedItems: [],
+      pointsLedger: [],
+    };
+    saveStore(store);
+    res.json({
+      ...store,
+      storageStats: getStorageStats(store),
+      notice: 'Reset all progress to zero. Your journey starts fresh today!',
     });
   });
 

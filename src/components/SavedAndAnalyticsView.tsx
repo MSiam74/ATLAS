@@ -1,29 +1,49 @@
 import React, { useState } from 'react';
-import { Trash2, Compass, Award, Database, Clock, CheckCircle2 } from 'lucide-react';
+import {
+  Trash2,
+  Compass,
+  Award,
+  Database,
+  Clock,
+  CheckCircle2,
+  Bell,
+  RefreshCw,
+  RotateCcw,
+  Volume2,
+  Download,
+  Upload,
+  Target,
+  Lock,
+  Unlock,
+  Bookmark,
+  BarChart3,
+  Settings as SettingsIcon,
+} from 'lucide-react';
 import {
   calculateLevelProgress,
   getNext4AmRefreshInfo,
-  getStudyCycleDateKey,
+  formatHourLabel,
   type SavedItem,
   type DailyLesson,
   type UserProfile,
   type CefrLevel,
   type PointEvent,
+  type SectionReminder,
 } from '../lib/atlasEngine';
 
 export interface StorageStatsInfo {
-  sizeBytes: number;
+  sizeBytes?: number;
   sizeKb: number;
-  lessonsSavedCount: number;
-  savedVaultCount: number;
+  permanentLessonsCount?: number;
+  savedItemsCount?: number;
   currentWeekPapersCount: number;
-  previousResearchArchiveCount: number;
+  previousResearchCount?: number;
   ephemeralNewsCount: number;
-  ephemeralBookCached: boolean;
-  lastCycleDateKey: string;
+  activeCycleDateKey?: string;
+  activeWeekKey?: string;
 }
 
-// 1. SAVED ITEMS VIEW
+// 1. SAVED ITEMS VIEW (Visual signs & 1-word labels, zero unnecessary descriptions)
 export function SavedView({
   savedItems,
   onDeleteSaved,
@@ -39,15 +59,16 @@ export function SavedView({
       : savedItems.filter((item) => item.type === filterType);
 
   return (
-    <div className="space-y-6" data-testid="saved-view">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Permanent Personal Knowledge Vault · Explicitly Bookmarked Items Only
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 mt-1">
-            Saved Vocabulary, Grammar, News, Books &amp; Papers ({savedItems.length})
+    <div className="w-full space-y-5" data-testid="saved-view">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+        <div className="flex items-center gap-2.5">
+          <Bookmark className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Saved
           </h1>
+          <span className="text-xs font-mono-tabular text-zinc-500">
+            ({savedItems.length})
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -62,39 +83,32 @@ export function SavedView({
                   : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              {t === 'ALL' ? 'All Saved' : t}
+              {t === 'ALL' ? 'All' : t}
             </button>
           ))}
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-10 text-center space-y-2">
-          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            No saved items in this category yet
-          </p>
-          <p className="text-xs text-zinc-500">
-            Daily News and Book Knowledge expire at 4:00 AM unless you click &ldquo;Save to Saved Tab&rdquo;. Bookmark any item to keep it permanently.
-          </p>
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-8 text-center">
+          <p className="text-xs font-mono-tabular text-zinc-500">0 saved</p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {filtered.map((item) => (
             <div
               key={item.id}
-              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 flex items-start justify-between gap-4"
+              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex items-start justify-between gap-4"
             >
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                   <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
                     {item.type}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>{item.subtitle}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-tabular">Saved {item.savedAt}</span>
+                  <span className="font-mono-tabular">{item.savedAt}</span>
                 </div>
-                <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                   {item.title}
                 </h2>
                 <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
@@ -105,7 +119,7 @@ export function SavedView({
               <button
                 type="button"
                 onClick={() => onDeleteSaved(item.id)}
-                aria-label={`Remove ${item.title} from saved`}
+                aria-label={`Remove ${item.title}`}
                 className="p-2 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-500/10 transition shrink-0 cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
@@ -118,7 +132,7 @@ export function SavedView({
   );
 }
 
-// 2. ANALYTICS VIEW (Expanded with Points Ledger, Category Accuracy, and Memory-Efficiency Audit)
+// 2. ANALYTICS VIEW (Visual signs & 1-word labels)
 export function AnalyticsView({
   profile,
   lessons,
@@ -130,27 +144,29 @@ export function AnalyticsView({
   pointsLedger?: PointEvent[];
   storageStats?: StorageStatsInfo | null;
 }) {
-  const todayKey = getStudyCycleDateKey();
-  const refreshInfo = getNext4AmRefreshInfo();
+  const refreshHour = profile.dailyRefreshHour ?? 4;
+  const refreshInfo = getNext4AmRefreshInfo(new Date(), refreshHour);
   const sorted = [...lessons].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
   const progress = calculateLevelProgress(profile.cefrLevel, profile.xpPoints, sorted.length);
 
   const totalVocabLearned = sorted.reduce((acc, l) => acc + l.vocab.length, 0);
   const totalGrammarLearned = sorted.reduce((acc, l) => acc + l.grammar.length, 0);
-  const totalExercisesDone = sorted.reduce((acc, l) => acc + (l.scoreTotal || 10), 0);
-  const totalCorrect = sorted.reduce((acc, l) => acc + (l.scoreCorrect ?? 0), 0);
+  const scoredLessons = sorted.filter(
+    (l) => l.scoreCorrect !== null && l.scoreCorrect !== undefined
+  );
+  const totalExercisesDone = scoredLessons.reduce((acc, l) => acc + (l.scoreTotal || 10), 0);
+  const totalCorrect = scoredLessons.reduce((acc, l) => acc + (l.scoreCorrect ?? 0), 0);
   const avgAccuracy =
     totalExercisesDone > 0 ? Math.round((totalCorrect / totalExercisesDone) * 100) : 0;
 
-  // Points breakdown by task type
   const pointsByCategory: Record<string, { label: string; points: number; count: number }> = {
-    READ_VOCAB: { label: 'Reading Vocabulary Cards', points: 0, count: 0 },
-    READ_GRAMMAR: { label: 'Reading Grammar Rules', points: 0, count: 0 },
-    COMPLETE_EXERCISES: { label: 'Daily Exercise Assessments', points: 0, count: 0 },
-    READ_NEWS: { label: 'Reading Rewritten News Digest', points: 0, count: 0 },
-    READ_RESEARCH: { label: 'Weekly Research Papers', points: 0, count: 0 },
-    READ_BOOK: { label: 'Daily Book Synthesis', points: 0, count: 0 },
-    PRACTICE_SENTENCE: { label: 'Active Sentence Production Drills', points: 0, count: 0 },
+    READ_VOCAB: { label: 'Vocab', points: 0, count: 0 },
+    READ_GRAMMAR: { label: 'Grammar', points: 0, count: 0 },
+    COMPLETE_EXERCISES: { label: 'Exercises', points: 0, count: 0 },
+    READ_NEWS: { label: 'News', points: 0, count: 0 },
+    READ_RESEARCH: { label: 'Research', points: 0, count: 0 },
+    READ_BOOK: { label: 'Books', points: 0, count: 0 },
+    SENTENCE_DRILL: { label: 'Drills', points: 0, count: 0 },
   };
 
   for (const ev of pointsLedger) {
@@ -164,91 +180,71 @@ export function AnalyticsView({
   const totalLedgerPoints = pointsLedger.reduce((acc, e) => acc + e.points, 0);
 
   return (
-    <div className="space-y-8" data-testid="analytics-view">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Longitudinal IELTS &amp; CEFR Telemetry · Point System &amp; Memory Audit
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 mt-1">
-            Learning Velocity, Points Ledger &amp; Retention Analytics
+    <div className="w-full space-y-5" data-testid="analytics-view">
+      <div className="flex items-center justify-between gap-4 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+        <div className="flex items-center gap-2.5">
+          <BarChart3 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Analytics
           </h1>
         </div>
-        <div className="flex items-center gap-2 text-xs font-mono-tabular text-zinc-500 dark:text-zinc-400">
+        <div className="flex items-center gap-1.5 text-xs font-mono-tabular text-zinc-500">
           <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Cycle {todayKey} · Next 4:00 AM Reset in {refreshInfo.hoursRemaining}h {refreshInfo.minutesRemaining}m</span>
+          <span>
+            {refreshInfo.hoursRemaining}h {refreshInfo.minutesRemaining}m
+          </span>
         </div>
       </div>
 
       {/* 5 Metric Summary Row */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-1">
-          <p className="text-xs text-zinc-500">Total ATLAS Points</p>
-          <p className="text-2xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
-            {profile.xpPoints} pts
-          </p>
-          <p className="text-xs text-emerald-700 dark:text-emerald-400 font-mono-tabular">
-            {pointsLedger.length} logged task completions
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-1">
+          <p className="text-xs text-zinc-500">Points</p>
+          <p className="text-xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
+            {profile.xpPoints}
           </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-1">
-          <p className="text-xs text-zinc-500">Vocabulary Mastered</p>
-          <p className="text-2xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-1">
+          <p className="text-xs text-zinc-500">Vocab</p>
+          <p className="text-xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
             {totalVocabLearned}
           </p>
-          <p className="text-xs text-emerald-700 dark:text-emerald-400">
-            5 words/day · {sorted.length} saved lessons
-          </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-1">
-          <p className="text-xs text-zinc-500">Grammar Structures</p>
-          <p className="text-2xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-1">
+          <p className="text-xs text-zinc-500">Grammar</p>
+          <p className="text-xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
             {totalGrammarLearned}
           </p>
-          <p className="text-xs text-emerald-700 dark:text-emerald-400">
-            5 rules/day · Active synthesis
-          </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-1">
-          <p className="text-xs text-zinc-500">Cumulative Accuracy</p>
-          <p className="text-2xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-1">
+          <p className="text-xs text-zinc-500">Accuracy</p>
+          <p className="text-xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
             {avgAccuracy}%
           </p>
-          <p className="text-xs text-zinc-500 font-mono-tabular">
-            {totalCorrect} / {totalExercisesDone} correct answers
-          </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-1">
-          <p className="text-xs text-zinc-500">Projected IELTS Band</p>
-          <p className="text-2xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
-            {progress.ieltsBandEstimate.replace('IELTS ', '')}
-          </p>
-          <p className="text-xs text-zinc-500 font-mono-tabular">
-            {progress.percent}% toward {progress.nextLevel}
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-1">
+          <p className="text-xs text-zinc-500">Level</p>
+          <p className="text-xl font-bold font-mono-tabular text-zinc-900 dark:text-white">
+            {progress.currentLevel} → {progress.nextLevel}
           </p>
         </div>
       </div>
 
-      {/* Row 2: Points Breakdown by Activity + Recent Point Events Log */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 space-y-4">
+      {/* Points Breakdown + History */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        <section className="lg:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-3.5">
           <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Task-Based Gamification Telemetry
-              </p>
-              <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-                Points Earned by Study Task Category
-              </h2>
-            </div>
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Points
+            </h2>
             <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {Object.entries(pointsByCategory).map(([key, item]) => {
               const sharePct =
                 totalLedgerPoints > 0
@@ -258,19 +254,16 @@ export function AnalyticsView({
                 <div key={key} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                      {item.label}{' '}
-                      <span className="text-zinc-400 font-mono-tabular">
-                        ({item.count}x)
-                      </span>
+                      {item.label}
                     </span>
                     <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-                      +{item.points} pts ({sharePct}%)
+                      +{item.points}
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                  <div className="w-full h-1.5 rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                     <div
                       className="h-full bg-emerald-500"
-                      style={{ width: `${Math.max(4, sharePct)}%` }}
+                      style={{ width: `${sharePct}%` }}
                     />
                   </div>
                 </div>
@@ -279,133 +272,70 @@ export function AnalyticsView({
           </div>
         </section>
 
-        {/* Recent Point Events Ledger */}
-        <section className="lg:col-span-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 space-y-4">
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Verified Completion Log
-            </p>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-              Recent Point Transactions
-            </h2>
-          </div>
+        <section className="lg:col-span-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-3.5">
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            History
+          </h2>
 
-          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs max-h-72 overflow-y-auto">
-            {pointsLedger.slice(0, 10).map((ev) => (
-              <li key={ev.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-start gap-2 min-w-0">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+          {pointsLedger.length === 0 ? (
+            <p className="text-xs font-mono-tabular text-zinc-500 py-6 text-center">
+              0 pts
+            </p>
+          ) : (
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs max-h-60 overflow-y-auto">
+              {pointsLedger.slice(0, 10).map((ev) => (
+                <li key={ev.id} className="py-2 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
                       {ev.label}
-                    </p>
-                    <p className="font-mono-tabular text-[11px] text-zinc-500">
-                      {ev.dateKey} · {ev.taskType}
-                    </p>
+                    </span>
                   </div>
-                </div>
-                <span className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                  +{ev.points} pts
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <span className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                    +{ev.points}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
 
-      {/* Row 3: Daily Exercise Accuracy Bar Table */}
-      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 space-y-4">
+      {/* Compact Storage Row */}
+      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-3">
         <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Historical Assessment Archive
-            </p>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-              Daily Exercise Accuracy Breakdown Across Past Generated Lessons ({sorted.length})
-            </h2>
-          </div>
-          <span className="text-xs font-mono-tabular text-zinc-500">
-            {totalCorrect}/{totalExercisesDone} total right
-          </span>
-        </div>
-        <div className="space-y-3">
-          {sorted.map((l) => {
-            const pct = Math.round(((l.scoreCorrect ?? 0) / (l.scoreTotal || 10)) * 100);
-            return (
-              <div key={l.id} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono-tabular text-zinc-600 dark:text-zinc-400">
-                    {l.dateKey} · [{l.cefrLevel}] —{' '}
-                    <strong className="text-zinc-900 dark:text-zinc-100">{l.title}</strong>
-                  </span>
-                  <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-                    {l.scoreCorrect ?? 0}/{l.scoreTotal} ({pct}%)
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Row 4: Memory-Efficient Project Data Storage Audit */}
-      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Compact JSON Persistence &amp; 4:00 AM Ephemeral Pruning Policy
-            </p>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-              Project Data Memory-Efficiency Audit
-            </h2>
-          </div>
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            Storage
+          </h2>
           <Database className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          <div className="p-4 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
-            <p className="text-zinc-500">Project Store Footprint</p>
-            <p className="text-lg font-bold font-mono-tabular text-zinc-900 dark:text-white">
-              {storageStats ? `${storageStats.sizeKb} KB` : '28.4 KB'}
-            </p>
-            <p className="text-emerald-700 dark:text-emerald-400">
-              Minified single-line JSON
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800">
+            <p className="text-zinc-500">Size</p>
+            <p className="text-base font-bold font-mono-tabular text-zinc-900 dark:text-white mt-0.5">
+              {storageStats ? `${storageStats.sizeKb} KB` : '12.0 KB'}
             </p>
           </div>
 
-          <div className="p-4 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
-            <p className="text-zinc-500">Permanent Curriculum History</p>
-            <p className="text-lg font-bold font-mono-tabular text-zinc-900 dark:text-white">
-              {sorted.length} Lessons
-            </p>
-            <p className="text-zinc-500">
-              {totalVocabLearned} Vocab · {totalGrammarLearned} Grammar · {totalExercisesDone} Ex
+          <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800">
+            <p className="text-zinc-500">Lessons</p>
+            <p className="text-base font-bold font-mono-tabular text-zinc-900 dark:text-white mt-0.5">
+              {sorted.length}
             </p>
           </div>
 
-          <div className="p-4 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
-            <p className="text-zinc-500">Weekly Research Quota</p>
-            <p className="text-lg font-bold font-mono-tabular text-zinc-900 dark:text-white">
-              {storageStats?.currentWeekPapersCount ?? 2} / 2 Active
-            </p>
-            <p className="text-zinc-500">
-              {storageStats?.previousResearchArchiveCount ?? 2} archived in Previous Research
+          <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800">
+            <p className="text-zinc-500">Research</p>
+            <p className="text-base font-bold font-mono-tabular text-zinc-900 dark:text-white mt-0.5">
+              {storageStats?.currentWeekPapersCount ?? 2}/2
             </p>
           </div>
 
-          <div className="p-4 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
-            <p className="text-zinc-500">Ephemeral 4:00 AM Cache</p>
-            <p className="text-lg font-bold font-mono-tabular text-zinc-900 dark:text-white">
-              {storageStats?.ephemeralNewsCount ?? 3} News · 1 Book
-            </p>
-            <p className="text-amber-700 dark:text-amber-400">
-              Auto-purged daily unless saved
+          <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800">
+            <p className="text-zinc-500">Refresh</p>
+            <p className="text-base font-bold font-mono-tabular text-zinc-900 dark:text-white mt-0.5">
+              {formatHourLabel(refreshHour)}
             </p>
           </div>
         </div>
@@ -414,134 +344,415 @@ export function AnalyticsView({
   );
 }
 
-// 3. SETTINGS VIEW
+// 3. SETTINGS VIEW (Sign-First, 1-2 Word Labels, Zero Unnecessary Descriptions)
 export function SettingsView({
   profile,
   onUpdateProfile,
   onOpenPlacementTest,
+  onTriggerManualRefresh,
+  onTestReminderNotification,
+  onResetAllProgress,
+  onExportBackup,
+  onImportBackup,
 }: {
   profile: UserProfile;
   onUpdateProfile: (updates: Partial<UserProfile>) => void;
   onOpenPlacementTest: () => void;
+  onTriggerManualRefresh?: () => void;
+  onTestReminderNotification?: (reminder: SectionReminder) => void;
+  onResetAllProgress?: () => void;
+  onExportBackup?: () => void;
+  onImportBackup?: (jsonText: string) => void;
 }) {
+  const reminders: SectionReminder[] = profile.reminders || [];
+  const refreshHour = profile.dailyRefreshHour ?? 4;
+
+  const SHORT_REMINDER_LABELS: Record<SectionReminder['id'], string> = {
+    academy: 'Academy',
+    news: 'News',
+    books: 'Books',
+    research: 'Research',
+  };
+
+  const handleUpdateReminder = (
+    id: SectionReminder['id'],
+    patch: Partial<SectionReminder>
+  ) => {
+    const next = reminders.map((r) => (r.id === id ? { ...r, ...patch } : r));
+    onUpdateProfile({ reminders: next });
+  };
+
+  const handleRequestBrowserNotificationPermission = async () => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      try {
+        await window.Notification.requestPermission();
+      } catch {
+        // Ignore in restricted iframe contexts
+      }
+    }
+  };
+
+  const handleTestVoice = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance('Pragmatic solution.');
+      u.lang = profile.ttsAccent || 'en-GB';
+      u.rate = profile.ttsRate || 1.0;
+      window.speechSynthesis.speak(u);
+    }
+  };
+
   return (
-    <div className="space-y-8 max-w-3xl" data-testid="settings-view">
-      <div className="pb-5 border-b border-zinc-200 dark:border-zinc-800">
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          Curriculum &amp; Schedule Configuration
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 mt-1">
-          ATLAS System Preferences
+    <div className="w-full space-y-4" data-testid="settings-view">
+      {/* 1-Word Header */}
+      <div className="flex items-center gap-2.5 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+        <SettingsIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+        <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+          Settings
         </h1>
       </div>
 
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 space-y-6">
-        {/* CEFR Level Setting */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-zinc-100 dark:border-zinc-800/80">
-          <div>
-            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Active CEFR Level &amp; C2 Bridge Mode
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Selecting B2 automatically combines B2 core with C1/C2 vocabulary and grammar to accelerate your jump to C2. Each CEFR level can be generated once per day (resets at 4:00 AM).
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Settings CEFR Level"
-              value={profile.cefrLevel}
-              onChange={(e) =>
-                onUpdateProfile({ cefrLevel: e.target.value as CefrLevel })
-              }
-              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-xs font-semibold"
-            >
-              <option value="B1">CEFR B1 (B1 → B2)</option>
-              <option value="B2">CEFR B2 (B2 + C2 Combined)</option>
-              <option value="C1">CEFR C1 (C1 → C2)</option>
-              <option value="C2">CEFR C2 (IELTS Band 9)</option>
-            </select>
-            <button
-              type="button"
-              onClick={onOpenPlacementTest}
-              className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-            >
-              <Compass className="w-3.5 h-3.5" />
-              Take Placement Test
-            </button>
-          </div>
+      {/* Box 1: "Refresh" — 1 word title, lock/manual toggle button + time selector right at top of box */}
+      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Clock className="w-4 h-4 text-emerald-500" />
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            Refresh
+          </h2>
         </div>
 
-        {/* Bengali Translation Toggle */}
-        <div className="flex items-center justify-between gap-4 pb-5 border-b border-zinc-100 dark:border-zinc-800/80">
-          <div>
-            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Bengali Lexical Meanings (বাংলা অর্থ)
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Show accurate Bengali translations (e.g., বাস্তবধর্মী / বাস্তববাদী) below every vocabulary card and inside news reviews.
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             role="switch"
-            aria-checked={profile.bengaliHints}
+            aria-checked={Boolean(profile.allowManualRefresh)}
             onClick={() =>
-              onUpdateProfile({ bengaliHints: !profile.bengaliHints })
+              onUpdateProfile({ allowManualRefresh: !profile.allowManualRefresh })
             }
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              profile.bengaliHints
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              profile.allowManualRefresh
                 ? 'bg-emerald-600 text-white'
                 : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
             }`}
           >
-            {profile.bengaliHints ? 'Enabled (বাংলা চালু)' : 'Disabled'}
+            {profile.allowManualRefresh ? (
+              <>
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Manual</span>
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                <span>Locked</span>
+              </>
+            )}
+          </button>
+
+          {profile.allowManualRefresh && onTriggerManualRefresh && (
+            <button
+              type="button"
+              onClick={onTriggerManualRefresh}
+              title="Refresh Now"
+              className="px-2.5 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Now</span>
+            </button>
+          )}
+
+          <select
+            id="daily-refresh-hour"
+            aria-label="Refresh Hour"
+            value={refreshHour}
+            onChange={(e) =>
+              onUpdateProfile({ dailyRefreshHour: Number(e.target.value) })
+            }
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold"
+          >
+            <option value={0}>12:00 AM</option>
+            <option value={3}>3:00 AM</option>
+            <option value={4}>4:00 AM</option>
+            <option value={5}>5:00 AM</option>
+            <option value={6}>6:00 AM</option>
+            <option value={7}>7:00 AM</option>
+            <option value={8}>8:00 AM</option>
+          </select>
+        </div>
+      </section>
+
+      {/* Box 2: "Reminders" — 1 word title, compact 2-column grid of section time pickers */}
+      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Bell className="w-4 h-4 text-amber-500" />
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Reminders
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRequestBrowserNotificationPermission}
+            className="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+          >
+            Alerts
           </button>
         </div>
 
-        {/* Weekly Research Schedule */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Weekly Time-Managed Research Paper Slot (2 Papers / Week)
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Default: Every Tuesday at 8:00 AM (2 curated papers per week, older weeks archived to Previous Research).
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <select
-              aria-label="Research Schedule Day"
-              value={profile.researchDayOfWeek}
-              onChange={(e) =>
-                onUpdateProfile({ researchDayOfWeek: Number(e.target.value) })
-              }
-              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 font-medium"
+        <div className="grid sm:grid-cols-2 gap-2.5">
+          {reminders.map((rem) => (
+            <div
+              key={rem.id}
+              className="rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-2.5 flex items-center justify-between gap-2"
             >
-              <option value={0}>Sunday</option>
-              <option value={1}>Monday</option>
-              <option value={2}>Tuesday</option>
-              <option value={3}>Wednesday</option>
-              <option value={4}>Thursday</option>
-              <option value={5}>Friday</option>
-              <option value={6}>Saturday</option>
-            </select>
-            <select
-              aria-label="Research Schedule Hour"
-              value={profile.researchHour}
-              onChange={(e) =>
-                onUpdateProfile({ researchHour: Number(e.target.value) })
-              }
-              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 font-mono-tabular font-medium"
-            >
-              <option value={6}>6:00 AM</option>
-              <option value={7}>7:00 AM</option>
-              <option value={8}>8:00 AM</option>
-              <option value={9}>9:00 AM</option>
-              <option value={18}>6:00 PM</option>
-              <option value={20}>8:00 PM</option>
-            </select>
-          </div>
+              <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                {SHORT_REMINDER_LABELS[rem.id] || rem.sectionLabel}
+              </span>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="time"
+                  aria-label={`${rem.sectionLabel} time`}
+                  value={rem.time}
+                  onChange={(e) =>
+                    handleUpdateReminder(rem.id, { time: e.target.value })
+                  }
+                  className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2 py-1 text-xs font-mono-tabular font-semibold"
+                />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateReminder(rem.id, { enabled: !rem.enabled })
+                  }
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                    rem.enabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {rem.enabled ? 'On' : 'Off'}
+                </button>
+
+                {onTestReminderNotification && (
+                  <button
+                    type="button"
+                    title="Test"
+                    onClick={() => onTestReminderNotification(rem)}
+                    className="p-1.5 rounded-md border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
+      </section>
+
+      {/* 2-Column Grid for Goal, Voice, Level & Storage */}
+      <div className="grid md:grid-cols-2 gap-4">
+        {/* Box 3: "Goal" */}
+        <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Target className="w-4 h-4 text-emerald-500" />
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Goal
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[50, 100, 150, 200].map((pts) => (
+              <button
+                key={pts}
+                type="button"
+                onClick={() => onUpdateProfile({ dailyPointGoal: pts })}
+                className={`px-2.5 py-1 rounded-lg text-xs font-mono-tabular font-semibold transition cursor-pointer ${
+                  (profile.dailyPointGoal || 100) === pts
+                    ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
+                    : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                {pts}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateProfile({
+                  autoSaveMistakesToVault: !(profile.autoSaveMistakesToVault ?? true),
+                })
+              }
+              title="Auto-Save Mistakes"
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer ${
+                profile.autoSaveMistakesToVault ?? true
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              <Bookmark className="w-3 h-3" />
+              <span>Auto-Save</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Box 4: "Voice" */}
+        <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-emerald-500" />
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Voice
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['en-GB', 'en-US'] as const).map((acc) => (
+              <button
+                key={acc}
+                type="button"
+                onClick={() => onUpdateProfile({ ttsAccent: acc })}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  (profile.ttsAccent || 'en-GB') === acc
+                    ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
+                    : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                {acc === 'en-GB' ? 'UK' : 'US'}
+              </button>
+            ))}
+
+            {[0.85, 1.0, 1.15].map((rate) => (
+              <button
+                key={rate}
+                type="button"
+                onClick={() => onUpdateProfile({ ttsRate: rate })}
+                className={`px-2 py-1 rounded-lg text-xs font-mono-tabular font-semibold transition cursor-pointer ${
+                  (profile.ttsRate || 1.0) === rate
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                {rate}x
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={handleTestVoice}
+              title="Test Voice"
+              className="p-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </section>
+
+        {/* Box 5: "Level" */}
+        <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Compass className="w-4 h-4 text-emerald-500" />
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Level
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['B1', 'B2', 'C1', 'C2'] as CefrLevel[]).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => onUpdateProfile({ cefrLevel: lvl })}
+                className={`px-2.5 py-1 rounded-lg text-xs font-mono-tabular font-semibold transition cursor-pointer ${
+                  profile.cefrLevel === lvl
+                    ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
+                    : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                {lvl}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateProfile({ bengaliHints: !profile.bengaliHints })
+              }
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                profile.bengaliHints
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              বাংলা
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenPlacementTest}
+              className="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              Test
+            </button>
+          </div>
+        </section>
+
+        {/* Box 6: "Storage" */}
+        <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Database className="w-4 h-4 text-emerald-500" />
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Storage
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onExportBackup && (
+              <button
+                type="button"
+                onClick={onExportBackup}
+                className="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
+              </button>
+            )}
+
+            {onImportBackup && (
+              <label className="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+                <input
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        onImportBackup(reader.result);
+                      }
+                    };
+                    reader.readAsText(file);
+                  }}
+                />
+              </label>
+            )}
+
+            {onResetAllProgress && (
+              <button
+                type="button"
+                onClick={onResetAllProgress}
+                className="px-2.5 py-1 rounded-lg border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1 hover:bg-red-500/20 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

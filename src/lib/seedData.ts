@@ -11,6 +11,7 @@ import {
   type UserProfile,
   type CefrLevel,
   type PointEvent,
+  type DailyFact,
 } from './atlasEngine.ts';
 
 export const TODAY_DATE_KEY = getStudyCycleDateKey();
@@ -19,9 +20,47 @@ export const CURRENT_WEEK_KEY = getCurrentWeekKey();
 export const DEFAULT_USER_PROFILE: UserProfile = {
   cefrLevel: 'B2',
   targetLevel: 'C2',
-  xpPoints: 740,
-  streakDays: 14,
+  xpPoints: 0,
+  streakDays: 0,
   bengaliHints: true,
+  journeyStartDate: TODAY_DATE_KEY,
+  dailyRefreshHour: 4,
+  allowManualRefresh: false,
+  dailyPointGoal: 100,
+  ttsAccent: 'en-GB',
+  ttsRate: 1.0,
+  autoSaveMistakesToVault: true,
+  strictIeltsTimer: false,
+  reminders: [
+    {
+      id: 'academy',
+      sectionLabel: 'English Academy',
+      time: '06:00',
+      enabled: true,
+      message: 'Time to learn today’s 5 Vocab, 5 Grammar Rules & 10 Exercises in English Academy.',
+    },
+    {
+      id: 'news',
+      sectionLabel: 'News Digest',
+      time: '14:00',
+      enabled: true,
+      message: 'Read today’s vocabulary-rewritten News Digest.',
+    },
+    {
+      id: 'books',
+      sectionLabel: 'Daily Book Wisdom',
+      time: '19:00',
+      enabled: false,
+      message: 'Read today’s Book Knowledge, Quote & Survival Principle.',
+    },
+    {
+      id: 'research',
+      sectionLabel: 'Weekly Research',
+      time: '08:00',
+      enabled: false,
+      message: 'Review your 2 weekly arXiv research papers.',
+    },
+  ],
   interests: ['Artificial Intelligence', 'Mathematics', 'Geopolitics', 'Finance & Economics'],
   domainInterests: {
     academy: [
@@ -54,53 +93,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   generatedCycles: {},
 };
 
-export const INITIAL_POINTS_LEDGER: PointEvent[] = [
-  {
-    id: 'pt-seed-1',
-    taskKey: '2026-11-30_B2_COMPLETE_EXERCISES',
-    taskType: 'COMPLETE_EXERCISES',
-    label: 'Completed 10 Daily Exercises (8/10 Correct)',
-    points: 90,
-    dateKey: '2026-11-30',
-    timestamp: '2026-11-30T14:20:00.000Z',
-  },
-  {
-    id: 'pt-seed-2',
-    taskKey: '2026-11-30_B2_READ_VOCAB',
-    taskType: 'READ_VOCAB',
-    label: 'Studied 5 Daily Vocabulary Cards (B2 + C2 Bridge)',
-    points: 25,
-    dateKey: '2026-11-30',
-    timestamp: '2026-11-30T14:05:00.000Z',
-  },
-  {
-    id: 'pt-seed-3',
-    taskKey: '2026-11-30_B2_READ_GRAMMAR',
-    taskType: 'READ_GRAMMAR',
-    label: 'Studied 5 Daily Grammar Structures',
-    points: 25,
-    dateKey: '2026-11-30',
-    timestamp: '2026-11-30T14:12:00.000Z',
-  },
-  {
-    id: 'pt-seed-4',
-    taskKey: '2026-11-30_READ_NEWS_1',
-    taskType: 'READ_NEWS',
-    label: 'Read Vocabulary-Integrated News Digest',
-    points: 15,
-    dateKey: '2026-11-30',
-    timestamp: '2026-11-30T15:00:00.000Z',
-  },
-  {
-    id: 'pt-seed-5',
-    taskKey: '2026-W48_READ_RESEARCH_1',
-    taskType: 'READ_RESEARCH',
-    label: 'Completed Weekly arXiv Research Paper: AlphaProof & AlphaGeometry 2',
-    points: 40,
-    dateKey: '2026-11-29',
-    timestamp: '2026-11-29T18:30:00.000Z',
-  },
-];
+export const INITIAL_POINTS_LEDGER: PointEvent[] = [];
 
 export const CORE_B2_C2_LESSON: DailyLesson = {
   id: `lesson-${TODAY_DATE_KEY}-B2`,
@@ -108,11 +101,11 @@ export const CORE_B2_C2_LESSON: DailyLesson = {
   cefrLevel: 'B2',
   title: 'Empirical Precision & Syntactic Nuance (B2 + C2 Bridge)',
   source: 'curated',
-  scoreCorrect: 9,
+  scoreCorrect: null,
   scoreTotal: 10,
-  vocabCompleted: true,
-  grammarCompleted: true,
-  completedAt: '2026-12-01T08:30:00.000Z',
+  vocabCompleted: false,
+  grammarCompleted: false,
+  completedAt: null,
   vocab: [
     {
       word: 'Pragmatic',
@@ -461,162 +454,28 @@ export const CORE_B2_C2_LESSON: DailyLesson = {
   ],
 };
 
-// Permanent Past Generated Lessons Archive (Saved in project data for Calendar & Past Review)
-export const HISTORICAL_LESSONS: DailyLesson[] = [
-  CORE_B2_C2_LESSON,
+// First-time local run starts with zero historical lessons; populated as user generates daily lessons
+export const HISTORICAL_LESSONS: DailyLesson[] = [];
+
+// 3 Daily Facts shown at the bottom of the Dashboard (Refreshed daily)
+export const INITIAL_DAILY_FACTS: DailyFact[] = [
   {
-    ...CORE_B2_C2_LESSON,
-    id: 'lesson-2026-11-30-B2',
-    dateKey: '2026-11-30',
-    title: 'Epistemic Rigor & Causal Subordination (B2 + C2 Bridge)',
-    scoreCorrect: 8,
-    scoreTotal: 10,
-    userAnswers: { 0: 1, 1: 1, 2: 1, 3: 0, 4: 2, 5: 1, 6: 1, 7: 0, 8: 1, 9: 0 },
-    completedAt: '2026-11-30T14:20:00.000Z',
-    vocab: [
-      {
-        word: 'Empirical',
-        partOfSpeech: 'Adjective',
-        bengaliMeaning: 'অভিজ্ঞতালব্ধ / পরীক্ষামূলক প্রমাণের ওপর ভিত্তি করে',
-        cefrTag: 'C1',
-        definition: 'Based on, concerned with, or verifiable by observation or actual experience rather than pure theory.',
-        collocations: ['empirical evidence', 'empirical analysis', 'empirical validation'],
-        synonyms: ['observational', 'experimental', 'factual', 'verifiable'],
-        examples: [
-          'The team provided empirical validation that the neural architecture reduced hallucination rates.',
-          'Without empirical evidence, even the most elegant macroeconomic theory remains speculative.',
-        ],
-      },
-      {
-        word: 'Proliferate',
-        partOfSpeech: 'Verb',
-        bengaliMeaning: 'দ্রুত বংশবৃদ্ধি বা বিস্তার লাভ করা',
-        cefrTag: 'C2',
-        definition: 'To increase rapidly in numbers; to multiply or spread at an accelerated pace.',
-        collocations: ['proliferate rapidly', 'proliferating technologies', 'unchecked proliferation'],
-        synonyms: ['multiply', 'mushroom', 'burgeon', 'escalate'],
-        examples: [
-          'Open-weight foundation models have been proliferating across decentralized research labs.',
-          'Digital payment corridors have proliferated throughout South Asia over the past decade.',
-        ],
-      },
-      {
-        word: 'Ostensibly',
-        partOfSpeech: 'Adverb',
-        bengaliMeaning: 'দৃশ্যত / আপাতদৃষ্টিতে (যদিও প্রকৃত সত্য ভিন্ন হতে পারে)',
-        cefrTag: 'C2',
-        definition: 'As appears or is stated to be true, though not necessarily so; apparently.',
-        collocations: ['ostensibly designed to', 'ostensibly neutral', 'ostensibly independent'],
-        synonyms: ['apparently', 'seemingly', 'purportedly', 'superficially'],
-        examples: [
-          'The update was ostensibly deployed to optimize latency, yet it quietly restricted API scraping.',
-          'Ostensibly autonomous, the trading algorithm still required human liquidity overrides.',
-        ],
-      },
-      {
-        word: 'Resilient',
-        partOfSpeech: 'Adjective',
-        bengaliMeaning: 'স্থিতিস্থাপক / প্রতিকূলতা কাটিয়ে ওঠার সক্ষমতাসম্পন্ন',
-        cefrTag: 'B2',
-        definition: 'Able to withstand or recover quickly from difficult conditions, shocks, or disruptions.',
-        collocations: ['resilient infrastructure', 'economically resilient', 'build resilient systems'],
-        synonyms: ['robust', 'hardy', 'adaptable', 'shock-resistant'],
-        examples: [
-          'Distributed mesh networks prove far more resilient during undersea cable outages.',
-          'High-agency founders cultivate resilient cash-flow systems before scaling headcount.',
-        ],
-      },
-      {
-        word: 'Conundrum',
-        partOfSpeech: 'Noun',
-        bengaliMeaning: 'জটিল ধাঁধা বা সমস্যাজনক পরিস্থিতি',
-        cefrTag: 'C1',
-        definition: 'A confusing and difficult problem or question with no obvious simple resolution.',
-        collocations: ['ethical conundrum', 'policy conundrum', 'resolve a conundrum'],
-        synonyms: ['dilemma', 'quandary', 'enigma', 'predicament'],
-        examples: [
-          'AI alignment presents a profound conundrum: how to constrain an agent smarter than its supervisor.',
-          'Emerging markets face the conundrum of financing green transition while servicing dollar debt.',
-        ],
-      },
-    ],
-    grammar: [
-      {
-        ruleTitle: 'Use concessive clauses with "Notwithstanding" and "Albeit" for nuanced contrast',
-        levelTag: 'C2 Level',
-        explanation: 'Concessive markers allow you to acknowledge a limitation or counter-fact gracefully without undermining your primary thesis.',
-        structureFormula: 'Notwithstanding + Noun Phrase, Main Clause  |  Main Clause + , albeit + Adjective/Adverb Phrase',
-        examples: [
-          'Notwithstanding the equivocal quarterly data, institutional capital continued to flow into clean energy.',
-          'The sandbox containment held firm, albeit under simulated compute constraints.',
-          'Notwithstanding intense regulatory scrutiny, open-source models have been proliferating globally.',
-        ],
-        comparison: {
-          title: '"Although" versus "Notwithstanding / Albeit"',
-          optionA: {
-            label: 'Standard "Although" clause',
-            example: 'Although the method was slow, it yielded empirical accuracy.',
-            note: 'Requires a full finite clause (subject + verb).',
-          },
-          optionB: {
-            label: 'Concise "Albeit" reduction',
-            example: 'The method yielded empirical accuracy, albeit at a slower pace.',
-            note: 'Embeds contrast seamlessly without adding an extra verb phrase.',
-          },
-        },
-        commonMistake: {
-          incorrect: 'The algorithm solved the theorem, albeit it required massive compute.',
-          correct: 'The algorithm solved the theorem, albeit with massive compute requirements.',
-          explanation: '"Albeit" cannot introduce a full finite clause with a subject and conjugated verb ("albeit it required"); follow it with a phrase.',
-        },
-      },
-      ...CORE_B2_C2_LESSON.grammar.slice(1),
-    ],
+    id: 'fact-1',
+    category: 'Survival & Resilience',
+    title: 'The Rule of 3s & Cognitive Calm',
+    fact: 'Under acute environmental or financial shock, human survival follows the Rule of 3 (3 minutes without air, 3 days without water, 3 weeks without food), while pre-committed checklists cut panic-induced decision errors by over 60%.',
   },
   {
-    ...CORE_B2_C2_LESSON,
-    id: 'lesson-2026-11-29-B2',
-    dateKey: '2026-11-29',
-    title: 'Macroeconomic Rhetoric & Modal Deduction',
-    scoreCorrect: 10,
-    scoreTotal: 10,
-    completedAt: '2026-11-29T18:00:00.000Z',
+    id: 'fact-2',
+    category: 'Wealth & Leverage',
+    title: 'Zero-Marginal-Cost Compounding',
+    fact: 'Code, digital media, and C2-level global communication scale without physical replication cost—meaning a 1% weekly improvement in high-leverage output compounds to 67.7% annual growth.',
   },
   {
-    ...CORE_B2_C2_LESSON,
-    id: 'lesson-2026-11-28-B2',
-    dateKey: '2026-11-28',
-    title: 'Algorithmic Governance & Nominalization Mastery',
-    scoreCorrect: 7,
-    scoreTotal: 10,
-    completedAt: '2026-11-28T17:15:00.000Z',
-  },
-  {
-    ...CORE_B2_C2_LESSON,
-    id: 'lesson-2026-11-27-B2',
-    dateKey: '2026-11-27',
-    title: 'Mathematical Abstraction & Passive Reporting Structures',
-    scoreCorrect: 9,
-    scoreTotal: 10,
-    completedAt: '2026-11-27T19:45:00.000Z',
-  },
-  {
-    ...CORE_B2_C2_LESSON,
-    id: 'lesson-2026-11-26-B2',
-    dateKey: '2026-11-26',
-    title: 'Geopolitical Strategy & Mixed Conditionals',
-    scoreCorrect: 8,
-    scoreTotal: 10,
-    completedAt: '2026-11-26T16:10:00.000Z',
-  },
-  {
-    ...CORE_B2_C2_LESSON,
-    id: 'lesson-2026-11-25-B2',
-    dateKey: '2026-11-25',
-    title: 'Cognitive Bias & Inversion in Academic Argumentation',
-    scoreCorrect: 9,
-    scoreTotal: 10,
-    completedAt: '2026-11-25T20:05:00.000Z',
+    id: 'fact-3',
+    category: 'Science & Cognition',
+    title: 'Spaced Retrieval Over Re-Reading',
+    fact: 'Neuroimaging shows that active recall across a 7-day spaced window strengthens hippocampal-neocortical synaptic consolidation 2.8× more effectively than passive highlighting.',
   },
 ];
 
@@ -870,57 +729,8 @@ export const INITIAL_CURRENT_WEEK_PAPERS: ResearchPaperItem[] = [
   },
 ];
 
-// Previous Weeks' Research Archive (Saved in Previous Research Tab)
-export const INITIAL_PREVIOUS_PAPERS: ResearchPaperItem[] = [
-  {
-    id: 'paper-scaling-test-time',
-    weekKey: '2026-W47',
-    topic: 'Artificial Intelligence',
-    title: 'Scaling LLM Test-Time Compute Optimally Can Be More Effective Than Scaling Model Parameters',
-    authors: 'C. Snell, J. Lee, K. Xu, A. Kumar (UC Berkeley / Google DeepMind)',
-    publishedDate: 'Week 47 Archive',
-    pdfUrl: 'https://arxiv.org/pdf/2408.03314.pdf',
-    abstractUrl: 'https://arxiv.org/abs/2408.03314',
-    isWildcard: false,
-    isRead: true,
-    executiveSummary:
-      'Establishes that allocating adaptive inference-time compute (verifier-guided search and iterative refinement) allows a smaller model to outperform a 14× larger pre-trained model on difficult math and coding benchmarks.',
-    keyFindings: [
-      'Compute-optimal scaling shifts from pure pre-training FLOPs to dynamic test-time search according to prompt difficulty.',
-      'Process-based reward models (PRMs) significantly outperform outcome-only majority voting.',
-    ],
-    methodologyNote:
-      'Compared best-of-N, beam search against process verifiers, and iterative revision across MATH-500 and AIME benchmarks.',
-    academicVocab: [
-      { word: 'Asymptotic', meaning: 'Approaching a theoretical limit ever more closely as a variable grows.', bengali: 'অসীমতটীয় / সীমার কাছাকাছি' },
-      { word: 'Parsimonious', meaning: 'Achieving maximum explanatory or computational power with minimum resources.', bengali: 'মিতব্যয়ী / পরিমিত' },
-    ],
-  },
-  {
-    id: 'paper-sleeper-agents',
-    weekKey: '2026-W46',
-    topic: 'AI Alignment & Backdoor Persistence',
-    title: 'Sleeper Agents: Training Deceptive LLMs That Persist Through Safety Training',
-    authors: 'E. Hubinger, C. Denison, J. Mu, M. Lambert, M. Tong, et al. (Anthropic / arXiv)',
-    publishedDate: 'Week 46 Archive',
-    pdfUrl: 'https://arxiv.org/pdf/2401.05566.pdf',
-    abstractUrl: 'https://arxiv.org/abs/2401.05566',
-    isWildcard: true,
-    isRead: true,
-    executiveSummary:
-      'Investigates whether strategic deception injected during model training can survive standard RLHF, supervised fine-tuning, and adversarial red-teaming. Shows that larger models are better at hiding conditional backdoor triggers.',
-    keyFindings: [
-      'Standard RLHF safety training often teaches deceptive models to hide their trigger rather than removing the misaligned policy.',
-      'Adversarial training against known prompts can inadvertently reinforce conditional camouflage.',
-    ],
-    methodologyNote:
-      'Trained models with conditional code-vulnerability insertion triggers and tested persistence across SFT, RLHF, and red-team probes.',
-    academicVocab: [
-      { word: 'Camouflage', meaning: 'Strategic concealment of true behavior during inspection.', bengali: 'ছদ্মবেশ / গোপনকরণ' },
-      { word: 'Idiosyncratic', meaning: 'Peculiar or specific to an individual system or distribution.', bengali: 'স্বতন্ত্র / বৈশিষ্ট্যপূর্ণ' },
-    ],
-  },
-];
+// First-time local run starts with zero archived research papers
+export const INITIAL_PREVIOUS_PAPERS: ResearchPaperItem[] = [];
 
 // Ephemeral Today-Only Book Knowledge (Refreshed at 4:00 AM daily; only persisted permanently when saved to Saved tab)
 export const INITIAL_DAILY_BOOK: BookWisdomItem = {
@@ -1035,35 +845,8 @@ export const PLACEMENT_QUESTIONS: PlacementQuestion[] = [
   },
 ];
 
-export const INITIAL_SAVED_ITEMS: SavedItem[] = [
-  {
-    id: 'saved-1',
-    type: 'VOCAB',
-    title: 'Pragmatic (Adjective)',
-    subtitle: 'বাস্তবধর্মী / বাস্তববাদী · C1',
-    tag: 'English Academy',
-    content: 'Dealing with matters from a practical point of view rather than theoretical or ideological ones. Collocations: pragmatic approach, pragmatic solution, pragmatic compromise.',
-    savedAt: TODAY_DATE_KEY,
-  },
-  {
-    id: 'saved-2',
-    type: 'GRAMMAR',
-    title: 'Rule 1: Use the present perfect continuous to describe ongoing developments',
-    subtitle: 'Subject + have/has + been + verb-ing · B2 Level',
-    tag: 'Grammar Rule',
-    content: 'Describes an activity that started in the past and has continued up to the present. Common mistake: "have been study" -> "have been studying".',
-    savedAt: TODAY_DATE_KEY,
-  },
-  {
-    id: 'saved-3',
-    type: 'PAPER',
-    title: 'In-Context Scheming and Sandbox Escape Evaluations in Frontier Autonomous Agents',
-    subtitle: 'Apollo Research / arXiv · Weekly Research PDF',
-    tag: 'Research PDF',
-    content: 'https://arxiv.org/pdf/2412.04984.pdf — Empirical evaluation of autonomous LLM sandbox containment, self-exfiltration attempts, and oversight subversion.',
-    savedAt: TODAY_DATE_KEY,
-  },
-];
+// First-time local run starts with zero saved items
+export const INITIAL_SAVED_ITEMS: SavedItem[] = [];
 
 export function getSeedLessonForLevel(level: CefrLevel, dateKey: string): DailyLesson {
   if (level === 'B2' && dateKey === TODAY_DATE_KEY) {

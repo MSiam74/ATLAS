@@ -95,53 +95,37 @@ export function InterestsView({
   const sections: {
     key: keyof Omit<DomainInterests, 'customNote'>;
     title: string;
-    subtitle: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     {
       key: 'academy',
-      title: '1. English Academy Generation Interests',
-      subtitle:
-        'Guides the academic themes of your daily 5 Vocabulary words, 5 Grammar example sentences, and 10 Exercises.',
+      title: 'Academy',
       icon: GraduationCap,
     },
     {
       key: 'news',
-      title: '2. Rewritten News Digest Interests',
-      subtitle:
-        'Selects which topics receive full vocabulary-and-grammar rewritten articles (refreshed daily at 4:00 AM). Outside topics appear as 1-line briefs.',
+      title: 'News',
       icon: Newspaper,
     },
     {
       key: 'research',
-      title: '3. Weekly Research Paper Interests (2 Papers / Week)',
-      subtitle:
-        'Determines the 2 weekly arXiv research papers (including AI sandbox safety, rogue-agent evaluations, and pure mathematics).',
+      title: 'Research',
       icon: FlaskConical,
     },
     {
       key: 'books',
-      title: '4. Daily Books, Quotes & Survival/Wealth Interests',
-      subtitle:
-        'Shapes the daily book distillation, mental models, and practical financial/survival principles generated at 4:00 AM.',
+      title: 'Books',
       icon: BookOpen,
     },
   ];
 
   return (
-    <div className="space-y-8" data-testid="interests-view">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-            <span>Personalization Engine</span>
-            <span aria-hidden="true">·</span>
-            <span>Feeds Gemini 4:00 AM Daily Generation Cycle</span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 mt-1">
-            Custom Interests for Academy, News, Research &amp; Books
-          </h1>
-        </div>
+    <div className="w-full space-y-5" data-testid="interests-view">
+      {/* Concise 1-Word Header */}
+      <div className="flex items-center justify-between gap-4 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+        <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+          Interests
+        </h1>
 
         <button
           type="button"
@@ -149,43 +133,38 @@ export function InterestsView({
             onSaveDomainInterests(draft);
             onTriggerTeachMe();
           }}
-          className="px-4 py-2.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold hover:opacity-90 transition flex items-center gap-2 whitespace-nowrap self-start lg:self-auto cursor-pointer"
+          className="px-3.5 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold hover:opacity-90 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
         >
           <Save className="w-3.5 h-3.5" />
-          Save Interests &amp; Teach Me Today&apos;s Lesson
+          Save &amp; Teach Me
         </button>
       </div>
 
       {/* 4 Domain Interest Cards */}
-      <div className="grid md:grid-cols-2 gap-6">
-        {sections.map(({ key, title, subtitle, icon: Icon }) => {
+      <div className="grid md:grid-cols-2 gap-4">
+        {sections.map(({ key, title, icon: Icon }) => {
           const activeList = draft[key] || [];
           const allOptions = Array.from(new Set([...PRESET_OPTIONS[key], ...activeList]));
 
           return (
             <section
               key={key}
-              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 flex flex-col justify-between space-y-5"
+              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 flex flex-col justify-between space-y-4"
             >
-              <div className="space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Icon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-                        {title}
-                      </h2>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                      {subtitle}
-                    </p>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Icon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                      {title}
+                    </h2>
                   </div>
                   <span className="text-xs font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                    {activeList.length} selected
+                    {activeList.length}
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {allOptions.map((tag) => {
                     const isSelected = activeList.includes(tag);
                     return (
@@ -194,13 +173,13 @@ export function InterestsView({
                         type="button"
                         onClick={() => toggleTag(key, tag)}
                         aria-pressed={isSelected}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1 transition cursor-pointer ${
                           isSelected
                             ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 font-semibold'
                             : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
                         }`}
                       >
-                        {isSelected && <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                        {isSelected && <Check className="w-3 h-3 text-emerald-500 shrink-0" />}
                         <span>{tag}</span>
                       </button>
                     );
@@ -212,22 +191,20 @@ export function InterestsView({
                 onSubmit={(e) => handleAddCustomTag(e, key)}
                 className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center gap-2"
               >
-                <label htmlFor={`add-interest-${key}`} className="sr-only">
-                  Add custom interest for {title}
-                </label>
                 <input
                   id={`add-interest-${key}`}
                   type="text"
+                  aria-label={`Add ${title}`}
                   value={customInputs[key] || ''}
                   onChange={(e) =>
                     setCustomInputs((prev) => ({ ...prev, [key]: e.target.value }))
                   }
-                  placeholder={`Add custom ${key} topic...`}
+                  placeholder="Add..."
                   className="flex-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   type="submit"
-                  className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add
@@ -238,28 +215,23 @@ export function InterestsView({
         })}
       </div>
 
-      {/* Custom Generation Directive for Gemini */}
-      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-6 space-y-3">
+      {/* Custom Note */}
+      <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-3">
         <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Custom Generation Focus Directive (Sent to Gemini at 4:00 AM / Teach Me)
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Specify any extra stylistic goals, IELTS target band, or real-world contexts you want woven into your daily generation.
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            Note
+          </h2>
           <button
             type="button"
             onClick={() => onSaveDomainInterests(draft)}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition cursor-pointer"
+            className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition cursor-pointer"
           >
-            Save Directive
+            Save
           </button>
         </div>
         <textarea
           rows={2}
-          aria-label="Custom Generation Focus Directive"
+          aria-label="Custom Note"
           value={draft.customNote}
           onChange={(e) => setDraft({ ...draft, customNote: e.target.value })}
           className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-3 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-500"

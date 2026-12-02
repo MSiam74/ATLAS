@@ -54,7 +54,7 @@ export interface ExerciseItem {
 
 export interface DailyLesson {
   id: string;
-  dateKey: string; // 4:00 AM study cycle date key (YYYY-MM-DD)
+  dateKey: string; // Daily refresh study cycle date key (YYYY-MM-DD)
   cefrLevel: CefrLevel;
   title: string;
   vocab: VocabItem[];
@@ -139,6 +139,13 @@ export interface BookWisdomItem {
   isRead?: boolean;
 }
 
+export interface DailyFact {
+  id: string;
+  category: 'Survival & Resilience' | 'Wealth & Leverage' | 'Science & Cognition';
+  title: string;
+  fact: string;
+}
+
 export interface SavedItem {
   id: string;
   type: 'VOCAB' | 'GRAMMAR' | 'ARTICLE' | 'PAPER' | 'BOOK';
@@ -155,6 +162,17 @@ export interface DomainInterests {
   research: string[];
   books: string[];
   customNote: string;
+}
+
+export type ReminderSectionId = 'academy' | 'news' | 'books' | 'research';
+
+export interface SectionReminder {
+  id: ReminderSectionId;
+  sectionLabel: string;
+  time: string; // HH:mm in 24h format, e.g. "06:00", "14:00"
+  enabled: boolean;
+  message: string;
+  lastTriggeredDate?: string;
 }
 
 export type PointTaskType =
@@ -182,6 +200,15 @@ export interface UserProfile {
   xpPoints: number;
   streakDays: number;
   bengaliHints: boolean;
+  journeyStartDate: string; // YYYY-MM-DD when the user first started
+  dailyRefreshHour: number; // 0-23, default 4 (4:00 AM)
+  allowManualRefresh: boolean; // Whether manual refresh before next daily cycle is enabled
+  dailyPointGoal?: number; // e.g., 100 pts/day
+  ttsAccent?: 'en-GB' | 'en-US';
+  ttsRate?: number; // e.g., 0.9, 1.0, 1.15
+  autoSaveMistakesToVault?: boolean;
+  strictIeltsTimer?: boolean;
+  reminders: SectionReminder[];
   interests: string[]; // Legacy shortcut synced with domainInterests.news
   domainInterests: DomainInterests;
   researchDayOfWeek: number; // 0=Sun, 1=Mon, 2=Tue...
@@ -210,50 +237,190 @@ export const POINT_VALUES: Record<PointTaskType, number> = {
   SENTENCE_DRILL: 15,
 };
 
+export function formatHourLabel(hour: number): string {
+  const h = ((hour % 24) + 24) % 24;
+  if (h === 0) return '12:00 AM';
+  if (h < 12) return `${h}:00 AM`;
+  if (h === 12) return '12:00 PM';
+  return `${h - 12}:00 PM`;
+}
+
 /**
- * 4:00 AM Daily Refresh Boundary Calculation:
- * A study day runs from 4:00 AM to 3:59:59 AM the next calendar day.
- * Before 04:00 local time, the active study dateKey belongs to the previous calendar day.
+ * Configurable Daily Refresh Boundary Calculation (default 4:00 AM):
+ * A study day runs from `refreshHour`:00 to (`refreshHour` - 1):59:59 the next calendar day.
  */
-export function getStudyCycleDateKey(now: Date = new Date()): string {
-  const shifted = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+export function getStudyCycleDateKey(now: Date = new Date(), refreshHour = 4): string {
+  const safeHour = typeof refreshHour === 'number' && !Number.isNaN(refreshHour) ? refreshHour : 4;
+  const shifted = new Date(now.getTime() - safeHour * 60 * 60 * 1000);
   const year = shifted.getFullYear();
   const month = String(shifted.getMonth() + 1).padStart(2, '0');
   const day = String(shifted.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
-export function getCurrentWeekKey(now: Date = new Date()): string {
-  const shifted = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+export function getCurrentWeekKey(now: Date = new Date(), refreshHour = 4): string {
+  const safeHour = typeof refreshHour === 'number' && !Number.isNaN(refreshHour) ? refreshHour : 4;
+  const shifted = new Date(now.getTime() - safeHour * 60 * 60 * 1000);
   const startOfYear = new Date(shifted.getFullYear(), 0, 1);
   const days = Math.floor((shifted.getTime() - startOfYear.getTime()) / (24 * 60 * 60 * 1000));
   const weekNum = Math.ceil((days + startOfYear.getDay() + 1) / 7);
   return `${shifted.getFullYear()}-W${String(weekNum).padStart(2, '0')}`;
 }
 
-export function getNext4AmRefreshInfo(now: Date = new Date()): {
+export function getNext4AmRefreshInfo(now: Date = new Date(), refreshHour = 4): {
   hoursRemaining: number;
   minutesRemaining: number;
+  refreshHourLabel: string;
   label: string;
 } {
-  const next4Am = new Date(now);
-  next4Am.setHours(4, 0, 0, 0);
-  if (now >= next4Am) {
-    next4Am.setDate(next4Am.getDate() + 1);
+  const safeHour = typeof refreshHour === 'number' && !Number.isNaN(refreshHour) ? refreshHour : 4;
+  const nextRefresh = new Date(now);
+  nextRefresh.setHours(safeHour, 0, 0, 0);
+  if (now >= nextRefresh) {
+    nextRefresh.setDate(nextRefresh.getDate() + 1);
   }
-  const diffMs = Math.max(0, next4Am.getTime() - now.getTime());
+  const diffMs = Math.max(0, nextRefresh.getTime() - now.getTime());
   const totalMinutes = Math.floor(diffMs / 60000);
   const hoursRemaining = Math.floor(totalMinutes / 60);
   const minutesRemaining = totalMinutes % 60;
+  const refreshHourLabel = formatHourLabel(safeHour);
   return {
     hoursRemaining,
     minutesRemaining,
-    label: `Refreshes at 4:00 AM (in ${hoursRemaining}h ${minutesRemaining}m)`,
+    refreshHourLabel,
+    label: `Refreshes at ${refreshHourLabel} (in ${hoursRemaining}h ${minutesRemaining}m)`,
   };
 }
 
+export interface CalendarDayCell {
+  dateKey: string;
+  dayOfMonth: number;
+  inCurrentMonth: boolean;
+  isAfterOrOnJourneyStart: boolean;
+  isFuture: boolean;
+  isToday: boolean;
+  lessonsForDay: DailyLesson[];
+  bestScoreCorrect: number | null;
+  bestScoreTotal: number;
+}
+
 /**
- * Award points idempotently for completing study tasks (reading vocab, grammar, exercise, news, research, book)
+ * Builds a single-month calendar grid containing ONLY the exact days of that month
+ * (1..daysInMonth, e.g., 31 days for December) and marks whether each date is on/after `journeyStartDate`.
+ */
+export function buildMonthCalendarGrid(
+  year: number,
+  monthZeroIndexed: number,
+  journeyStartDate: string,
+  todayDateKey: string,
+  lessons: DailyLesson[]
+): CalendarDayCell[] {
+  const daysInMonth = new Date(year, monthZeroIndexed + 1, 0).getDate();
+  const cells: CalendarDayCell[] = [];
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const cellDate = new Date(year, monthZeroIndexed, day);
+    const y = cellDate.getFullYear();
+    const m = String(cellDate.getMonth() + 1).padStart(2, '0');
+    const d = String(cellDate.getDate()).padStart(2, '0');
+    const dateKey = `${y}-${m}-${d}`;
+
+    const isAfterOrOnJourneyStart = dateKey >= journeyStartDate;
+    const isFuture = dateKey > todayDateKey;
+    const isToday = dateKey === todayDateKey;
+    const lessonsForDay = lessons.filter((l) => l.dateKey === dateKey);
+
+    let bestScoreCorrect: number | null = null;
+    let bestScoreTotal = 10;
+    lessonsForDay.forEach((l) => {
+      if (l.scoreCorrect !== null && l.scoreCorrect !== undefined) {
+        if (bestScoreCorrect === null || l.scoreCorrect > bestScoreCorrect) {
+          bestScoreCorrect = l.scoreCorrect;
+          bestScoreTotal = l.scoreTotal || 10;
+        }
+      }
+    });
+
+    cells.push({
+      dateKey,
+      dayOfMonth: day,
+      inCurrentMonth: true,
+      isAfterOrOnJourneyStart,
+      isFuture,
+      isToday,
+      lessonsForDay,
+      bestScoreCorrect,
+      bestScoreTotal,
+    });
+  }
+
+  return cells;
+}
+
+export interface PastWeekDayItem {
+  dateKey: string;
+  weekdayShort: string;
+  dayNumber: string;
+  isToday: boolean;
+  isAfterOrOnJourneyStart: boolean;
+  lesson: DailyLesson | null;
+  scoreCorrect: number | null;
+  scoreTotal: number;
+  progressPercent: number;
+}
+
+/**
+ * Builds the 1-week (past 6 days + today = 7 days) calendar strip for the Dashboard.
+ */
+export function buildPastWeekCalendar(
+  todayDateKey: string,
+  journeyStartDate: string,
+  lessons: DailyLesson[]
+): PastWeekDayItem[] {
+  const [y, m, d] = todayDateKey.split('-').map(Number);
+  const baseDate = new Date(y || 2026, (m || 12) - 1, d || 2);
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  const items: PastWeekDayItem[] = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const dt = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() - offset);
+    const yr = dt.getFullYear();
+    const mo = String(dt.getMonth() + 1).padStart(2, '0');
+    const da = String(dt.getDate()).padStart(2, '0');
+    const dateKey = `${yr}-${mo}-${da}`;
+
+    const dayLessons = lessons.filter((l) => l.dateKey === dateKey);
+    const lesson = dayLessons[0] || null;
+    const scoreCorrect =
+      lesson && lesson.scoreCorrect !== null && lesson.scoreCorrect !== undefined
+        ? lesson.scoreCorrect
+        : null;
+    const scoreTotal = lesson?.scoreTotal || 10;
+    const progressPercent =
+      scoreCorrect !== null
+        ? Math.round((scoreCorrect / scoreTotal) * 100)
+        : lesson
+        ? 35
+        : 0;
+
+    items.push({
+      dateKey,
+      weekdayShort: weekdays[dt.getDay()],
+      dayNumber: da,
+      isToday: offset === 0,
+      isAfterOrOnJourneyStart: dateKey >= journeyStartDate,
+      lesson,
+      scoreCorrect,
+      scoreTotal,
+      progressPercent,
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Award points idempotently for completing study tasks
  */
 export function awardTaskPoints(
   existingLedger: PointEvent[],
@@ -380,7 +547,10 @@ export function calculateLevelProgress(
   const xpTarget = 1200;
   const clampedXp = Math.max(0, xpPoints);
   const percent = Math.min(100, Math.round((clampedXp / xpTarget) * 100));
-  const lessonsRemaining = Math.max(1, Math.ceil(Math.max(0, xpTarget - clampedXp) / 85));
+  const lessonsRemaining = Math.max(
+    1,
+    Math.ceil(Math.max(0, xpTarget - clampedXp) / 85) - Math.floor(completedLessonsCount * 0.1)
+  );
 
   const tierTitle =
     clampedXp >= 1000
@@ -575,14 +745,7 @@ export function checkResearchSchedule(
 } {
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const dayName = days[scheduledDayOfWeek] || 'Tuesday';
-  const formattedHour =
-    scheduledHour === 0
-      ? '12:00 AM'
-      : scheduledHour < 12
-      ? `${scheduledHour}:00 AM`
-      : scheduledHour === 12
-      ? '12:00 PM'
-      : `${scheduledHour - 12}:00 PM`;
+  const formattedHour = formatHourLabel(scheduledHour);
 
   const scheduleDescription = `Every ${dayName} at ${formattedHour}`;
   const currentDay = currentDate.getDay();
