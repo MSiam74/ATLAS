@@ -349,6 +349,7 @@ export function SettingsView({
   profile,
   onUpdateProfile,
   onOpenPlacementTest,
+  onApplyLevelAndSync,
   onTriggerManualRefresh,
   onTestReminderNotification,
   onResetAllProgress,
@@ -358,14 +359,20 @@ export function SettingsView({
   profile: UserProfile;
   onUpdateProfile: (updates: Partial<UserProfile>) => void;
   onOpenPlacementTest: () => void;
+  onApplyLevelAndSync?: (level: CefrLevel) => void;
   onTriggerManualRefresh?: () => void;
   onTestReminderNotification?: (reminder: SectionReminder) => void;
   onResetAllProgress?: () => void;
   onExportBackup?: () => void;
   onImportBackup?: (jsonText: string) => void;
 }) {
+  const [draftLevel, setDraftLevel] = useState<CefrLevel>(profile.cefrLevel);
   const reminders: SectionReminder[] = profile.reminders || [];
   const refreshHour = profile.dailyRefreshHour ?? 4;
+
+  React.useEffect(() => {
+    setDraftLevel(profile.cefrLevel);
+  }, [profile.cefrLevel]);
 
   const SHORT_REMINDER_LABELS: Record<SectionReminder['id'], string> = {
     academy: 'Academy',
@@ -412,7 +419,7 @@ export function SettingsView({
         </h1>
       </div>
 
-      {/* Box 1: "Refresh" — 1 word title, lock/manual toggle button + time selector right at top of box */}
+      {/* Box 1: "Refresh" — 1 word title, lock/manual toggle button + Apply/Sync button + time selector right at top of box */}
       <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Clock className="w-4 h-4 text-emerald-500" />
@@ -425,6 +432,7 @@ export function SettingsView({
           <button
             type="button"
             role="switch"
+            data-testid="settings-refresh-toggle-btn"
             aria-checked={Boolean(profile.allowManualRefresh)}
             onClick={() =>
               onUpdateProfile({ allowManualRefresh: !profile.allowManualRefresh })
@@ -448,15 +456,21 @@ export function SettingsView({
             )}
           </button>
 
-          {profile.allowManualRefresh && onTriggerManualRefresh && (
+          {onTriggerManualRefresh && (
             <button
               type="button"
-              onClick={onTriggerManualRefresh}
-              title="Refresh Now"
+              data-testid="settings-refresh-apply-btn"
+              onClick={() => {
+                if (!profile.allowManualRefresh) {
+                  onUpdateProfile({ allowManualRefresh: true });
+                }
+                onTriggerManualRefresh();
+              }}
+              title="Apply & Sync New Data"
               className="px-2.5 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Now</span>
+              <span>Apply</span>
             </button>
           )}
 
@@ -662,9 +676,10 @@ export function SettingsView({
               <button
                 key={lvl}
                 type="button"
-                onClick={() => onUpdateProfile({ cefrLevel: lvl })}
+                data-testid={`settings-cefr-${lvl}-btn`}
+                onClick={() => setDraftLevel(lvl)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-mono-tabular font-semibold transition cursor-pointer ${
-                  profile.cefrLevel === lvl
+                  draftLevel === lvl
                     ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
                     : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400'
                 }`}
@@ -672,6 +687,21 @@ export function SettingsView({
                 {lvl}
               </button>
             ))}
+
+            <button
+              type="button"
+              data-testid="settings-apply-cefr-btn"
+              onClick={() => {
+                onUpdateProfile({ cefrLevel: draftLevel });
+                if (onApplyLevelAndSync) {
+                  onApplyLevelAndSync(draftLevel);
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition flex items-center gap-1 cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Apply</span>
+            </button>
 
             <button
               type="button"

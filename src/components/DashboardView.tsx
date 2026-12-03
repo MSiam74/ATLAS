@@ -18,6 +18,7 @@ import {
   getNext4AmRefreshInfo,
   getStudyCycleDateKey,
   buildPastWeekCalendar,
+  aggregateLessonsForDate,
   POINT_VALUES,
   type DailyLesson,
   type UserProfile,
@@ -72,14 +73,23 @@ export function DashboardView({
     journeyLessons.length
   );
 
-  const selectedLesson =
-    journeyLessons.find((l) => l.dateKey === selectedDate) || journeyLessons[0];
+  const activeDateForPreviously = useMemo(() => {
+    const hasForSelected = journeyLessons.some((l) => l.dateKey === selectedDate);
+    if (hasForSelected) return selectedDate;
+    return journeyLessons[0]?.dateKey || selectedDate;
+  }, [journeyLessons, selectedDate]);
 
-  const hasScore =
-    selectedLesson?.scoreCorrect !== null && selectedLesson?.scoreCorrect !== undefined;
-  const correctCount = selectedLesson?.scoreCorrect ?? 0;
-  const totalCount = selectedLesson?.scoreTotal || 10;
-  const accuracyPercent = hasScore ? Math.round((correctCount / totalCount) * 100) : 0;
+  const dayAgg = useMemo(
+    () => aggregateLessonsForDate(journeyLessons, activeDateForPreviously, profile.cefrLevel),
+    [journeyLessons, activeDateForPreviously, profile.cefrLevel]
+  );
+
+  const selectedLesson = dayAgg.latestLesson;
+
+  const hasScore = dayAgg.totalScoreCorrect !== null;
+  const correctCount = dayAgg.totalScoreCorrect ?? 0;
+  const totalCount = dayAgg.totalScoreQuestions || 10;
+  const accuracyPercent = dayAgg.accuracyPercent;
 
   const todayPointEvents = pointsLedger.filter((e) => e.dateKey === todayKey);
   const todayPointsEarned = todayPointEvents.reduce((acc, e) => acc + e.points, 0);
@@ -370,7 +380,8 @@ export function DashboardView({
           {selectedLesson && (
             <span className="text-xs font-mono-tabular text-zinc-500">
               {selectedLesson.dateKey} · {selectedLesson.cefrLevel} ·{' '}
-              {hasScore ? `${correctCount}/${totalCount}` : '0/10'}
+              {dayAgg.syncCount > 1 ? `${dayAgg.syncCount} Syncs · ` : ''}
+              {hasScore ? `${correctCount}/${totalCount}` : `0/${dayAgg.allExercises.length || 10}`}
             </span>
           )}
         </div>
@@ -392,26 +403,26 @@ export function DashboardView({
           <div className="grid sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
               <span className="font-mono-tabular text-[11px] text-zinc-500">
-                5 Vocab ({selectedLesson.dateKey})
+                {dayAgg.allVocab.length} Vocab ({selectedLesson.dateKey})
               </span>
               <p className="font-medium text-zinc-900 dark:text-zinc-100">
-                {selectedLesson.vocab.map((v) => v.word).join(' · ')}
+                {dayAgg.allVocab.map((v) => v.word).join(' · ')}
               </p>
             </div>
 
             <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
               <span className="font-mono-tabular text-[11px] text-zinc-500">
-                5 Grammar ({selectedLesson.cefrLevel} · {accuracyPercent}%)
+                {dayAgg.allGrammar.length} Grammar ({selectedLesson.cefrLevel} · {accuracyPercent}%)
               </span>
               <p className="font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2">
-                {selectedLesson.grammar.map((g, i) => `R${i + 1}: ${g.ruleTitle}`).join(' · ')}
+                {dayAgg.allGrammar.map((g, i) => `R${i + 1}: ${g.ruleTitle}`).join(' · ')}
               </p>
             </div>
           </div>
         )}
       </section>
 
-      {/* Bottom Row: Three Facts Each Day */}
+      {/* Bottom Row: Three Facts Each Day (plus Previous Synced Facts if synced multiple times) */}
       <section
         aria-label="Three Daily Facts"
         data-testid="dashboard-daily-facts"
@@ -425,18 +436,18 @@ export function DashboardView({
             </h2>
           </div>
           <span className="text-xs font-mono-tabular text-zinc-500">
-            {todayKey}
+            {todayKey} ({dailyFacts.length})
           </span>
         </div>
 
         <div className="grid md:grid-cols-3 gap-4">
-          {dailyFacts.slice(0, 3).map((item, idx) => (
+          {dailyFacts.map((item, idx) => (
             <article
               key={item.id}
               className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/50 p-4 space-y-1.5"
             >
               <div className="flex items-center justify-between text-[11px] font-mono-tabular text-emerald-700 dark:text-emerald-400 font-semibold">
-                <span>FACT #{idx + 1}</span>
+                <span>{idx < 3 ? `FACT #${idx + 1}` : `PREV #${idx - 2}`}</span>
                 <span>{item.category}</span>
               </div>
               <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">

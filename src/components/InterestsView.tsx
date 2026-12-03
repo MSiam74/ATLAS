@@ -13,7 +13,7 @@ import type { DomainInterests } from '../lib/atlasEngine';
 interface InterestsViewProps {
   domainInterests: DomainInterests;
   onSaveDomainInterests: (updated: DomainInterests) => void;
-  onTriggerTeachMe: () => void;
+  onApplyInterestsAndSync: (updated: DomainInterests) => void;
 }
 
 const PRESET_OPTIONS: Record<keyof Omit<DomainInterests, 'customNote'>, string[]> = {
@@ -56,7 +56,7 @@ const PRESET_OPTIONS: Record<keyof Omit<DomainInterests, 'customNote'>, string[]
 export function InterestsView({
   domainInterests,
   onSaveDomainInterests,
-  onTriggerTeachMe,
+  onApplyInterestsAndSync,
 }: InterestsViewProps) {
   const [draft, setDraft] = useState<DomainInterests>(domainInterests);
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({
@@ -129,14 +129,12 @@ export function InterestsView({
 
         <button
           type="button"
-          onClick={() => {
-            onSaveDomainInterests(draft);
-            onTriggerTeachMe();
-          }}
-          className="px-3.5 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold hover:opacity-90 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          data-testid="interests-apply-btn"
+          onClick={() => onApplyInterestsAndSync(draft)}
+          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
         >
           <Save className="w-3.5 h-3.5" />
-          Save &amp; Teach Me
+          Apply
         </button>
       </div>
 
@@ -223,10 +221,11 @@ export function InterestsView({
           </h2>
           <button
             type="button"
-            onClick={() => onSaveDomainInterests(draft)}
+            data-testid="interests-note-apply-btn"
+            onClick={() => onApplyInterestsAndSync(draft)}
             className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition cursor-pointer"
           >
-            Save
+            Apply
           </button>
         </div>
         <textarea

@@ -357,6 +357,117 @@ export function buildMonthCalendarGrid(
   return cells;
 }
 
+export interface AggregatedDayCurriculum {
+  dateKey: string;
+  syncCount: number;
+  latestLesson: DailyLesson | null;
+  previousLessons: DailyLesson[];
+  allVocab: VocabItem[];
+  allGrammar: GrammarRule[];
+  allPhrases: AcademicPhrase[];
+  allExercises: ExerciseItem[];
+  totalScoreCorrect: number | null;
+  totalScoreQuestions: number;
+  accuracyPercent: number;
+}
+
+/**
+ * Aggregates all synced lessons for a single dateKey.
+ * If a user syncs 2 times in a day, `syncCount` is 2, `latestLesson` is the newest 5-vocab batch,
+ * `previousLessons` holds the older batch(es) from earlier that day, and `allVocab` has all 10 vocab saved for that day.
+ */
+export function aggregateLessonsForDate(
+  lessons: DailyLesson[],
+  dateKey: string,
+  preferredLevel?: CefrLevel
+): AggregatedDayCurriculum {
+  const dayLessons = lessons.filter((l) => l.dateKey === dateKey);
+  if (dayLessons.length === 0) {
+    return {
+      dateKey,
+      syncCount: 0,
+      latestLesson: null,
+      previousLessons: [],
+      allVocab: [],
+      allGrammar: [],
+      allPhrases: [],
+      allExercises: [],
+      totalScoreCorrect: null,
+      totalScoreQuestions: 10,
+      accuracyPercent: 0,
+    };
+  }
+
+  const latestLesson =
+    (preferredLevel ? dayLessons.find((l) => l.cefrLevel === preferredLevel) : null) ||
+    dayLessons[0];
+  const previousLessons = dayLessons.filter((l) => l.id !== latestLesson.id);
+
+  const allVocab: VocabItem[] = [];
+  const seenVocab = new Set<string>();
+  const allGrammar: GrammarRule[] = [];
+  const seenGrammar = new Set<string>();
+  const allPhrases: AcademicPhrase[] = [];
+  const allExercises: ExerciseItem[] = [];
+
+  let scoredCount = 0;
+  let scoreCorrectSum = 0;
+  let scoreTotalSum = 0;
+
+  dayLessons.forEach((lesson) => {
+    lesson.vocab.forEach((v) => {
+      const key = `${lesson.id}_${v.word.toLowerCase()}`;
+      if (!seenVocab.has(key)) {
+        seenVocab.add(key);
+        allVocab.push(v);
+      }
+    });
+    lesson.grammar.forEach((g) => {
+      const key = `${lesson.id}_${g.ruleTitle.toLowerCase()}`;
+      if (!seenGrammar.has(key)) {
+        seenGrammar.add(key);
+        allGrammar.push(g);
+      }
+    });
+    lesson.phrases.forEach((p) => {
+      allPhrases.push(p);
+    });
+    lesson.exercises.forEach((ex) => {
+      allExercises.push({
+        ...ex,
+        id: allExercises.length + 1,
+      });
+    });
+
+    if (lesson.scoreCorrect !== null && lesson.scoreCorrect !== undefined) {
+      scoredCount += 1;
+      scoreCorrectSum += lesson.scoreCorrect;
+      scoreTotalSum += lesson.scoreTotal || 10;
+    }
+  });
+
+  const totalScoreCorrect = scoredCount > 0 ? scoreCorrectSum : null;
+  const totalScoreQuestions = scoredCount > 0 ? scoreTotalSum : allExercises.length || 10;
+  const accuracyPercent =
+    totalScoreCorrect !== null && totalScoreQuestions > 0
+      ? Math.round((totalScoreCorrect / totalScoreQuestions) * 100)
+      : 0;
+
+  return {
+    dateKey,
+    syncCount: dayLessons.length,
+    latestLesson,
+    previousLessons,
+    allVocab,
+    allGrammar,
+    allPhrases,
+    allExercises,
+    totalScoreCorrect,
+    totalScoreQuestions,
+    accuracyPercent,
+  };
+}
+
 export interface PastWeekDayItem {
   dateKey: string;
   weekdayShort: string;
@@ -364,6 +475,8 @@ export interface PastWeekDayItem {
   isToday: boolean;
   isAfterOrOnJourneyStart: boolean;
   lesson: DailyLesson | null;
+  syncCount: number;
+  vocabCount: number;
   scoreCorrect: number | null;
   scoreTotal: number;
   progressPercent: number;
@@ -389,18 +502,15 @@ export function buildPastWeekCalendar(
     const da = String(dt.getDate()).padStart(2, '0');
     const dateKey = `${yr}-${mo}-${da}`;
 
-    const dayLessons = lessons.filter((l) => l.dateKey === dateKey);
-    const lesson = dayLessons[0] || null;
-    const scoreCorrect =
-      lesson && lesson.scoreCorrect !== null && lesson.scoreCorrect !== undefined
-        ? lesson.scoreCorrect
-        : null;
-    const scoreTotal = lesson?.scoreTotal || 10;
+    const agg = aggregateLessonsForDate(lessons, dateKey);
+    const lesson = agg.latestLesson;
+    const scoreCorrect = agg.totalScoreCorrect;
+    const scoreTotal = agg.totalScoreQuestions;
     const progressPercent =
       scoreCorrect !== null
         ? Math.round((scoreCorrect / scoreTotal) * 100)
         : lesson
-        ? 35
+        ? Math.min(100, 35 * agg.syncCount)
         : 0;
 
     items.push({
@@ -410,6 +520,8 @@ export function buildPastWeekCalendar(
       isToday: offset === 0,
       isAfterOrOnJourneyStart: dateKey >= journeyStartDate,
       lesson,
+      syncCount: agg.syncCount,
+      vocabCount: agg.allVocab.length,
       scoreCorrect,
       scoreTotal,
       progressPercent,

@@ -8,6 +8,7 @@ import {
 import {
   buildMonthCalendarGrid,
   getStudyCycleDateKey,
+  aggregateLessonsForDate,
   type DailyLesson,
   type UserProfile,
 } from '../lib/atlasEngine';
@@ -60,18 +61,16 @@ export function CalendarView({
     return (firstDay.getDay() + 6) % 7;
   }, [year, month]);
 
-  const selectedLessons = useMemo(
-    () => lessons.filter((l) => l.dateKey === selectedDateKey),
-    [lessons, selectedDateKey]
+  const dayAgg = useMemo(
+    () => aggregateLessonsForDate(lessons, selectedDateKey, profile.cefrLevel),
+    [lessons, selectedDateKey, profile.cefrLevel]
   );
-  const activeLesson =
-    selectedLessons.find((l) => l.cefrLevel === profile.cefrLevel) || selectedLessons[0];
+  const activeLesson = dayAgg.latestLesson;
 
-  const correctCount = activeLesson?.scoreCorrect ?? 0;
-  const totalCount = activeLesson?.scoreTotal || 10;
-  const hasScore =
-    activeLesson?.scoreCorrect !== null && activeLesson?.scoreCorrect !== undefined;
-  const accuracyPct = hasScore ? Math.round((correctCount / totalCount) * 100) : 0;
+  const correctCount = dayAgg.totalScoreCorrect ?? 0;
+  const totalCount = dayAgg.totalScoreQuestions || 10;
+  const hasScore = dayAgg.totalScoreCorrect !== null;
+  const accuracyPct = dayAgg.accuracyPercent;
 
   return (
     <div className="w-full space-y-5" data-testid="calendar-view">
@@ -226,9 +225,11 @@ export function CalendarView({
           <div className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-mono-tabular">
-                <span className="text-zinc-500">Exercises</span>
+                <span className="text-zinc-500">
+                  Exercises {dayAgg.syncCount > 1 ? `(${dayAgg.syncCount} Syncs)` : ''}
+                </span>
                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                  {hasScore ? `${correctCount}/${totalCount}` : '0/10'}
+                  {hasScore ? `${correctCount}/${totalCount}` : `0/${dayAgg.allExercises.length || 10}`}
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
@@ -241,12 +242,15 @@ export function CalendarView({
 
             <div className="grid md:grid-cols-2 gap-4">
               <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3.5 space-y-2">
-                <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                  Vocab (5)
+                <p
+                  className="text-xs font-bold text-zinc-900 dark:text-zinc-100"
+                  data-testid="calendar-day-vocab-count"
+                >
+                  Vocab ({dayAgg.allVocab.length})
                 </p>
                 <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
-                  {activeLesson.vocab.map((v, i) => (
-                    <li key={v.word} className="py-1.5 flex items-center justify-between gap-2">
+                  {dayAgg.allVocab.map((v, i) => (
+                    <li key={`${v.word}-${i}`} className="py-1.5 flex items-center justify-between gap-2">
                       <span className="font-medium text-zinc-900 dark:text-zinc-100">
                         {i + 1}. {v.word}{' '}
                         {profile.bengaliHints && (
@@ -262,12 +266,15 @@ export function CalendarView({
               </div>
 
               <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3.5 space-y-2">
-                <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                  Grammar (5)
+                <p
+                  className="text-xs font-bold text-zinc-900 dark:text-zinc-100"
+                  data-testid="calendar-day-grammar-count"
+                >
+                  Grammar ({dayAgg.allGrammar.length})
                 </p>
                 <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
-                  {activeLesson.grammar.map((g, i) => (
-                    <li key={g.ruleTitle} className="py-1.5 flex items-center justify-between gap-2">
+                  {dayAgg.allGrammar.map((g, i) => (
+                    <li key={`${g.ruleTitle}-${i}`} className="py-1.5 flex items-center justify-between gap-2">
                       <span className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
                         R{i + 1}. {g.ruleTitle}
                       </span>

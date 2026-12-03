@@ -11,8 +11,65 @@ import {
   organizeWeeklyResearchPapers,
   buildMonthCalendarGrid,
   buildPastWeekCalendar,
+  aggregateLessonsForDate,
 } from './atlasEngine.ts';
-import { CORE_B2_C2_LESSON, PLACEMENT_QUESTIONS } from './seedData.ts';
+import {
+  CORE_B2_C2_LESSON,
+  PLACEMENT_QUESTIONS,
+  getSeedLessonForLevel,
+  generateDynamicSeedEcosystem,
+} from './seedData.ts';
+
+test('Day 2 rollover and Teach Me with avoidLeadWords always generate new vocab, grammar, news, and books', () => {
+  const day1 = generateDynamicSeedEcosystem('B2', '2026-12-02', '2026-W49', 0, []);
+  const day2 = generateDynamicSeedEcosystem(
+    'B2',
+    '2026-12-03',
+    '2026-W49',
+    0,
+    [day1.lesson.vocab[0].word]
+  );
+
+  assert.notEqual(day1.lesson.vocab[0].word, day2.lesson.vocab[0].word);
+  assert.notEqual(day1.lesson.grammar[0].ruleTitle, day2.lesson.grammar[0].ruleTitle);
+  assert.notEqual(day1.newsArticles[0].title, day2.newsArticles[0].title);
+  assert.notEqual(day1.dailyBook.bookTitle, day2.dailyBook.bookTitle);
+
+  // Pressing Teach Me on Day 1 while Pragmatic is displayed produces a distinct batch and interest-matched news
+  const teachMeSync = generateDynamicSeedEcosystem(
+    'B2',
+    '2026-12-02',
+    '2026-W49',
+    0,
+    ['Pragmatic'],
+    {
+      academy: ['Robotics & Autonomous Systems'],
+      news: ['Space & Astrophysics', 'Biotech & Longevity'],
+      research: ['Quantum Computing & Cryptography'],
+      books: ['Stoicism & Mental Toughness'],
+      customNote: 'Focus on robotics',
+    }
+  );
+  assert.notEqual(teachMeSync.lesson.vocab[0].word, 'Pragmatic');
+  assert.equal(teachMeSync.newsArticles[0].topic, 'Space & Astrophysics');
+});
+
+test('aggregateLessonsForDate accumulates 10 vocab and 10 grammar when synced 2 times on the same day and sets old data as previous', () => {
+  const firstSync = getSeedLessonForLevel('B2', '2026-12-02', 0);
+  const secondSync = getSeedLessonForLevel('B2', '2026-12-02', 1);
+
+  // Newest sync is prepended first
+  const dayLessons = [secondSync, firstSync];
+  const agg = aggregateLessonsForDate(dayLessons, '2026-12-02', 'B2');
+
+  assert.equal(agg.syncCount, 2);
+  assert.equal(agg.allVocab.length, 10);
+  assert.equal(agg.allGrammar.length, 10);
+  assert.equal(agg.allExercises.length, 20);
+  assert.equal(agg.latestLesson?.id, secondSync.id);
+  assert.equal(agg.previousLessons.length, 1);
+  assert.equal(agg.previousLessons[0].id, firstSync.id);
+});
 
 test('buildPastWeekCalendar returns 7 days (past 6 days + today) with progress', () => {
   const strip = buildPastWeekCalendar('2026-12-02', '2026-12-01', [

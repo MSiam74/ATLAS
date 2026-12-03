@@ -13,6 +13,7 @@ import {
 import {
   gradeExercises,
   buildSpacedRepetitionReview,
+  aggregateLessonsForDate,
   type DailyLesson,
   type SavedItem,
   type VocabItem,
@@ -41,6 +42,7 @@ interface EnglishAcademyViewProps {
 
 type AcademyTab = 'vocab' | 'grammar' | 'exercises';
 type StudyMode = 'daily' | 'weekly' | 'monthly';
+type DailyBatchFilter = 'all_today' | 'latest' | 'previous';
 
 export function EnglishAcademyView({
   lesson,
@@ -48,7 +50,6 @@ export function EnglishAcademyView({
   showBengali,
   isGenerating,
   alreadyGeneratedToday,
-  refreshCountdownLabel,
   onGenerateLesson,
   onSubmitExerciseScore,
   onCompleteSectionTask,
@@ -57,6 +58,7 @@ export function EnglishAcademyView({
 }: EnglishAcademyViewProps) {
   const [activeTab, setActiveTab] = useState<AcademyTab>('vocab');
   const [studyMode, setStudyMode] = useState<StudyMode>('daily');
+  const [batchFilter, setBatchFilter] = useState<DailyBatchFilter>('all_today');
   const [answers, setAnswers] = useState<Record<number, number>>(lesson.userAnswers || {});
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [practiceInputs, setPracticeInputs] = useState<Record<string, string>>({});
@@ -64,12 +66,51 @@ export function EnglishAcademyView({
     Record<string, { bandEstimate: string; feedback: string; c2Upgrade: string; loading?: boolean }>
   >({});
 
+  // Aggregate all synced lessons for today's dateKey so 2 syncs = 10 vocab, 10 grammar, 20 exercises saved for today
+  const todayAgg = React.useMemo(
+    () => aggregateLessonsForDate(allLessons, lesson.dateKey, lesson.cefrLevel),
+    [allLessons, lesson.dateKey, lesson.cefrLevel]
+  );
+
+  const previousVocab = React.useMemo(
+    () => todayAgg.previousLessons.flatMap((l) => l.vocab),
+    [todayAgg.previousLessons]
+  );
+  const previousGrammar = React.useMemo(
+    () => todayAgg.previousLessons.flatMap((l) => l.grammar),
+    [todayAgg.previousLessons]
+  );
+  const previousExercises = React.useMemo(
+    () => todayAgg.previousLessons.flatMap((l) => l.exercises),
+    [todayAgg.previousLessons]
+  );
+
   const reviewBundle =
     studyMode !== 'daily' ? buildSpacedRepetitionReview(allLessons, studyMode) : null;
 
-  const activeVocab: VocabItem[] = reviewBundle ? reviewBundle.vocabPool : lesson.vocab;
-  const activeGrammar: GrammarRule[] = reviewBundle ? reviewBundle.grammarPool : lesson.grammar;
-  const activeExercises = reviewBundle ? reviewBundle.reviewExercises : lesson.exercises;
+  const activeVocab: VocabItem[] = reviewBundle
+    ? reviewBundle.vocabPool
+    : todayAgg.syncCount > 1 && batchFilter === 'all_today'
+    ? todayAgg.allVocab
+    : todayAgg.syncCount > 1 && batchFilter === 'previous'
+    ? previousVocab
+    : lesson.vocab;
+
+  const activeGrammar: GrammarRule[] = reviewBundle
+    ? reviewBundle.grammarPool
+    : todayAgg.syncCount > 1 && batchFilter === 'all_today'
+    ? todayAgg.allGrammar
+    : todayAgg.syncCount > 1 && batchFilter === 'previous'
+    ? previousGrammar
+    : lesson.grammar;
+
+  const activeExercises = reviewBundle
+    ? reviewBundle.reviewExercises
+    : todayAgg.syncCount > 1 && batchFilter === 'all_today'
+    ? todayAgg.allExercises
+    : todayAgg.syncCount > 1 && batchFilter === 'previous'
+    ? previousExercises
+    : lesson.exercises;
 
   const switchTab = (tab: AcademyTab, awardSection?: 'READ_VOCAB' | 'READ_GRAMMAR') => {
     if (awardSection && studyMode === 'daily') {
@@ -207,15 +248,66 @@ export function EnglishAcademyView({
 
           <button
             type="button"
+            data-testid="academy-sync-btn"
             disabled={isGenerating}
-            onClick={() => onGenerateLesson(false)}
+            onClick={() => onGenerateLesson(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-            {isGenerating ? '...' : alreadyGeneratedToday ? 'Synced' : 'Teach Me'}
+            {isGenerating ? '...' : alreadyGeneratedToday ? 'Sync' : 'Teach Me'}
           </button>
         </div>
       </div>
+
+      {/* Multi-Sync Batch Selector when user synced 2+ times today (e.g. 10 vocab = 5 Latest + 5 Previous) */}
+      {studyMode === 'daily' && todayAgg.syncCount > 1 && (
+        <div
+          data-testid="academy-multisync-bar"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2 text-xs"
+        >
+          <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-300">
+            {todayAgg.syncCount} Syncs · {todayAgg.allVocab.length} Vocab · {todayAgg.allGrammar.length} Grammar
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="academy-batch-all"
+              onClick={() => setBatchFilter('all_today')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                batchFilter === 'all_today'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+              }`}
+            >
+              All ({todayAgg.allVocab.length})
+            </button>
+            <button
+              type="button"
+              data-testid="academy-batch-latest"
+              onClick={() => setBatchFilter('latest')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                batchFilter === 'latest'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+              }`}
+            >
+              Latest ({lesson.vocab.length})
+            </button>
+            <button
+              type="button"
+              data-testid="academy-batch-previous"
+              onClick={() => setBatchFilter('previous')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                batchFilter === 'previous'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+              }`}
+            >
+              Previous ({previousVocab.length})
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Primary Tabbed Navigation: Vocab | Grammar | Exercises */}
       <div

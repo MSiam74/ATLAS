@@ -4,6 +4,7 @@ import type { BookWisdomItem, SavedItem } from '../lib/atlasEngine';
 
 interface BooksAndWisdomViewProps {
   dailyBook: BookWisdomItem;
+  previousBooks?: BookWisdomItem[];
   refreshCountdownLabel: string;
   onMarkBookRead: () => void;
   onSaveItem: (item: Omit<SavedItem, 'id' | 'savedAt'>) => void;
@@ -13,6 +14,7 @@ interface BooksAndWisdomViewProps {
 
 export function BooksAndWisdomView({
   dailyBook,
+  previousBooks = [],
   onMarkBookRead,
   onSaveItem,
   onNavigateInterests,
@@ -145,6 +147,54 @@ export function BooksAndWisdomView({
           </p>
         </div>
       </article>
+
+      {/* Previous Synced Books Today */}
+      {previousBooks.length > 0 && (
+        <section
+          aria-label="Previous Synced Books"
+          data-testid="books-previous-section"
+          className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-3"
+        >
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            Previous ({previousBooks.length})
+          </h2>
+          <div className="space-y-3">
+            {previousBooks.map((b) => (
+              <div
+                key={b.id}
+                className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3.5 flex items-start justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <p className="text-xs font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    {b.dateKey} · {b.category}
+                  </p>
+                  <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                    {b.bookTitle} — {b.bookAuthor}
+                  </h3>
+                  <p className="text-xs italic text-zinc-600 dark:text-zinc-300">
+                    &ldquo;{b.quote}&rdquo;
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSaveItem({
+                      type: 'BOOK',
+                      title: b.bookTitle,
+                      subtitle: `${b.bookAuthor} · ${b.category}`,
+                      tag: 'Book Wisdom',
+                      content: `"${b.quote}" — ${b.coreThesis}`,
+                    })
+                  }
+                  className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 cursor-pointer shrink-0"
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

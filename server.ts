@@ -12,9 +12,11 @@ import {
   INITIAL_CURRENT_WEEK_PAPERS,
   INITIAL_PREVIOUS_PAPERS,
   INITIAL_DAILY_BOOK,
+  INITIAL_DAILY_FACTS,
   INITIAL_SAVED_ITEMS,
   INITIAL_POINTS_LEDGER,
   getSeedLessonForLevel,
+  generateDynamicSeedEcosystem,
 } from './src/lib/seedData.ts';
 import {
   getStudyCycleDateKey,
@@ -27,6 +29,7 @@ import {
   type OneLineBrief,
   type ResearchPaperItem,
   type BookWisdomItem,
+  type DailyFact,
   type SavedItem,
   type UserProfile,
   type PointEvent,
@@ -43,15 +46,18 @@ const STORE_PATH = path.resolve(DATA_DIR, 'atlas-store.json');
 interface AtlasStore {
   activeCycleDateKey: string;
   activeWeekKey: string;
+  syncCounter?: number;
   profile: UserProfile;
-  lessons: DailyLesson[]; // Permanent history of past generated vocab, grammar & exercise results
-  newsArticles: NewsArticle[]; // Ephemeral: Today's 4:00 AM cycle only
-  oneLineBriefs: OneLineBrief[]; // Ephemeral: Today's 4:00 AM cycle only
-  currentWeekPapers: ResearchPaperItem[]; // Strictly 2 papers for current week
-  previousResearchPapers: ResearchPaperItem[]; // Permanent archive of past weeks' papers
-  dailyBook: BookWisdomItem; // Ephemeral: Today's 4:00 AM cycle only
-  savedItems: SavedItem[]; // Permanent user bookmarks (Vocab, Grammar, News, Books, Research)
-  pointsLedger: PointEvent[]; // Point system history
+  lessons: DailyLesson[]; // Permanent history of all generated vocab, grammar & exercise batches (2 syncs/day = 10 vocab saved)
+  newsArticles: NewsArticle[]; // Today's synced news articles (latest sync + previous syncs today)
+  oneLineBriefs: OneLineBrief[];
+  currentWeekPapers: ResearchPaperItem[]; // Strictly 2 active papers
+  previousResearchPapers: ResearchPaperItem[]; // Archive of previous research papers
+  dailyBook: BookWisdomItem; // Latest synced book today
+  previousBooks?: BookWisdomItem[]; // Previous synced books today
+  dailyFacts?: DailyFact[]; // Today's synced facts (3 per sync)
+  savedItems: SavedItem[];
+  pointsLedger: PointEvent[];
 }
 
 function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
@@ -81,6 +87,10 @@ function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
     store.profile.allowManualRefresh = false;
     dirty = true;
   }
+  if (typeof store.syncCounter !== 'number') {
+    store.syncCounter = store.lessons?.length || 0;
+    dirty = true;
+  }
   if (!Array.isArray(store.profile.reminders) || store.profile.reminders.length === 0) {
     store.profile.reminders = [...DEFAULT_USER_PROFILE.reminders];
     dirty = true;
@@ -101,24 +111,51 @@ function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
     store.dailyBook = { ...INITIAL_DAILY_BOOK, dateKey: nowDateKey };
     dirty = true;
   }
+  if (!Array.isArray(store.previousBooks)) {
+    store.previousBooks = [];
+    dirty = true;
+  }
+  if (!Array.isArray(store.dailyFacts) || store.dailyFacts.length === 0) {
+    store.dailyFacts = [...INITIAL_DAILY_FACTS];
+    dirty = true;
+  }
 
-  // 1. Daily Rollover at configured refreshHour: Purge previous day's ephemeral News & Daily Book
+  // 1. Automatic Daily Rollover at configured refreshHour (4:00 AM default or user's chosen time):
+  // Automatically generates and readies the new day's lesson, vocab, grammar, exercises, news, book, and facts even without pressing Teach Me!
   if (store.activeCycleDateKey !== nowDateKey) {
     store.activeCycleDateKey = nowDateKey;
-    store.newsArticles = INITIAL_NEWS_ARTICLES.map((a) => ({
-      ...a,
-      dateKey: nowDateKey,
-      isRead: false,
-    }));
-    store.oneLineBriefs = [...INITIAL_ONE_LINE_BRIEFS];
-    store.dailyBook = {
-      ...INITIAL_DAILY_BOOK,
-      id: `book-${nowDateKey}`,
-      dateKey: nowDateKey,
-      isRead: false,
+    store.syncCounter = (store.syncCounter || 0) + 1;
+    const avoidLeadWords = store.lessons
+      .slice(0, 3)
+      .map((l) => l.vocab?.[0]?.word)
+      .filter((w): w is string => Boolean(w));
+
+    const autoBundle = generateDynamicSeedEcosystem(
+      store.profile.cefrLevel,
+      nowDateKey,
+      nowWeekKey,
+      store.syncCounter,
+      avoidLeadWords,
+      store.profile.domainInterests
+    );
+
+    const hasTodayLesson = store.lessons.some(
+      (l) => l.dateKey === nowDateKey && l.cefrLevel === store.profile.cefrLevel
+    );
+    if (!hasTodayLesson) {
+      store.lessons.unshift(autoBundle.lesson);
+    }
+
+    store.newsArticles = autoBundle.newsArticles;
+    store.oneLineBriefs = autoBundle.oneLineBriefs;
+    store.dailyBook = autoBundle.dailyBook;
+    store.previousBooks = [];
+    store.dailyFacts = autoBundle.dailyFacts;
+
+    // Prune generatedCycles keys from older days and record automatic daily generation
+    const freshCycles: Record<string, string> = {
+      [`${nowDateKey}_${store.profile.cefrLevel}`]: new Date().toISOString(),
     };
-    // Prune generatedCycles keys from older days to save memory
-    const freshCycles: Record<string, string> = {};
     Object.entries(store.profile.generatedCycles).forEach(([k, v]) => {
       if (k.startsWith(nowDateKey)) {
         freshCycles[k] = v;
@@ -145,7 +182,7 @@ function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
     dirty = true;
   }
 
-  // 3. Memory Compaction: Keep lessons compact & deduplicated by (dateKey, cefrLevel), max 60 past lessons
+  // 3. Memory Compaction: Keep lessons compact, max 60 past lessons
   if (store.lessons.length > 60) {
     store.lessons = store.lessons.slice(0, 60);
     dirty = true;
@@ -158,8 +195,8 @@ function enforceCycleAndMemoryEfficiency(store: AtlasStore): AtlasStore {
 }
 
 function loadStore(): AtlasStore {
-  const nowDateKey = getStudyCycleDateKey();
-  const nowWeekKey = getCurrentWeekKey();
+  const nowDateKey = getStudyCycleDateKey(new Date(), DEFAULT_USER_PROFILE.dailyRefreshHour ?? 4);
+  const nowWeekKey = getCurrentWeekKey(new Date(), DEFAULT_USER_PROFILE.dailyRefreshHour ?? 4);
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -364,72 +401,163 @@ async function startServer() {
     const {
       cefrLevel = store.profile.cefrLevel,
       forceRegenerate = false,
+      currentDisplayedWord,
+      domainInterests: incomingInterests,
+      dateKey: clientDateKey,
+      dailyRefreshHour: clientRefreshHour,
     } = req.body as {
       cefrLevel?: CefrLevel;
       forceRegenerate?: boolean;
+      currentDisplayedWord?: string;
+      domainInterests?: DomainInterests;
+      dateKey?: string;
+      dailyRefreshHour?: number;
     };
 
-    const dateKey = store.activeCycleDateKey;
+    if (typeof clientRefreshHour === 'number') {
+      store.profile.dailyRefreshHour = clientRefreshHour;
+    }
+    const dateKey = clientDateKey || store.activeCycleDateKey;
+    store.activeCycleDateKey = dateKey;
     const weekKey = store.activeWeekKey;
     const cycleKey = `${dateKey}_${cefrLevel}`;
 
     store.profile.cefrLevel = cefrLevel;
+    if (incomingInterests) {
+      store.profile.domainInterests = {
+        ...store.profile.domainInterests,
+        ...incomingInterests,
+      };
+      if (Array.isArray(incomingInterests.news) && incomingInterests.news.length > 0) {
+        store.profile.interests = incomingInterests.news;
+      }
+    }
 
-    const existingLessonIdx = store.lessons.findIndex(
+    const existingLessonsTodayForLevel = store.lessons.filter(
       (l) => l.dateKey === dateKey && l.cefrLevel === cefrLevel
     );
-    const alreadyGeneratedForLevelToday = Boolean(store.profile.generatedCycles[cycleKey]);
+    const totalLessonsToday = store.lessons.filter((l) => l.dateKey === dateKey).length;
+    const alreadyGeneratedForLevelToday =
+      Boolean(store.profile.generatedCycles[cycleKey]) && existingLessonsTodayForLevel.length > 0;
+    const canForceRefresh = Boolean(forceRegenerate || store.profile.allowManualRefresh);
 
-    if (alreadyGeneratedForLevelToday && existingLessonIdx !== -1 && !forceRegenerate) {
+    if (alreadyGeneratedForLevelToday && !canForceRefresh) {
       return res.json({
         alreadyGeneratedToday: true,
         cycleKey,
         dateKey,
         cefrLevel,
-        lesson: store.lessons[existingLessonIdx],
+        lesson: existingLessonsTodayForLevel[0],
+        lessons: store.lessons,
         newsArticles: store.newsArticles,
         oneLineBriefs: store.oneLineBriefs,
         dailyBook: store.dailyBook,
+        previousBooks: store.previousBooks || [],
+        dailyFacts: store.dailyFacts || INITIAL_DAILY_FACTS,
         currentWeekPapers: store.currentWeekPapers,
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Today's ${cefrLevel} ecosystem (Vocab, Grammar, Exercises, News, Book & Research) is already generated for the current 4:00 AM cycle.`,
+        notice: `Synced ${cefrLevel} (${existingLessonsTodayForLevel.length * 5} vocab saved today). Enable Manual in Settings to generate another batch.`,
       });
     }
 
-    const ai = getGenAIClient();
-    const di: DomainInterests = store.profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests;
+    store.syncCounter = (store.syncCounter || 0) + 1;
+    const syncBatchIndex = store.syncCounter;
+    const avoidLeadWords = Array.from(
+      new Set(
+        [
+          currentDisplayedWord,
+          ...store.lessons.slice(0, 3).map((l) => l.vocab?.[0]?.word),
+        ].filter((w): w is string => Boolean(w))
+      )
+    );
 
-    if (!ai) {
-      // Deterministic local generation for that CEFR level when no GEMINI_API_KEY is set
-      const seededLesson = getSeedLessonForLevel(cefrLevel, dateKey);
-      if (existingLessonIdx !== -1) {
-        store.lessons[existingLessonIdx] = seededLesson;
+    const ai = getGenAIClient();
+    const di: DomainInterests =
+      store.profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests;
+
+    const applyLocalSeedSync = () => {
+      const bundle = generateDynamicSeedEcosystem(
+        cefrLevel,
+        dateKey,
+        weekKey,
+        syncBatchIndex,
+        avoidLeadWords,
+        di
+      );
+
+      // 1. Prepend new lesson so old generated lessons for today remain saved as previous (2 syncs = 10 vocab)
+      store.lessons.unshift(bundle.lesson);
+
+      // 2. Prepend new news articles and keep earlier synced news as previous
+      if (totalLessonsToday > 0) {
+        store.newsArticles = [...bundle.newsArticles, ...store.newsArticles].slice(0, 15);
       } else {
-        store.lessons.unshift(seededLesson);
+        store.newsArticles = bundle.newsArticles;
       }
+      store.oneLineBriefs = bundle.oneLineBriefs;
+
+      // 3. Set new daily book and push old daily book to previousBooks if syncing again
+      if (totalLessonsToday > 0 && store.dailyBook) {
+        store.previousBooks = [
+          store.dailyBook,
+          ...(store.previousBooks || []).filter((b) => b.bookTitle !== store.dailyBook.bookTitle),
+        ].slice(0, 10);
+      }
+      store.dailyBook = bundle.dailyBook;
+
+      // 4. Prepend new daily facts and keep previous facts
+      if (totalLessonsToday > 0) {
+        store.dailyFacts = [...bundle.dailyFacts, ...(store.dailyFacts || [])].slice(0, 15);
+      } else {
+        store.dailyFacts = bundle.dailyFacts;
+      }
+
+      // 5. Rotate research papers on manual refresh / multi-sync
+      if (totalLessonsToday > 0 || incomingInterests) {
+        const archived = [...store.currentWeekPapers, ...store.previousResearchPapers];
+        const uniqueArchive = Array.from(
+          new Map(archived.map((item) => [item.title, item])).values()
+        ).slice(0, 30);
+        store.currentWeekPapers = bundle.researchPapers.slice(0, 2);
+        store.previousResearchPapers = uniqueArchive.filter(
+          (p) => !store.currentWeekPapers.some((c) => c.title === p.title)
+        );
+      }
+
       if (store.profile.streakDays === 0) {
         store.profile.streakDays = 1;
       }
       store.profile.generatedCycles[cycleKey] = new Date().toISOString();
       saveStore(store);
 
-      return res.json({
+      const dayVocabCount = store.lessons
+        .filter((l) => l.dateKey === dateKey)
+        .reduce((acc, l) => acc + l.vocab.length, 0);
+
+      return {
         alreadyGeneratedToday: false,
         cycleKey,
         dateKey,
         cefrLevel,
-        lesson: seededLesson,
+        lesson: bundle.lesson,
+        lessons: store.lessons,
         newsArticles: store.newsArticles,
         oneLineBriefs: store.oneLineBriefs,
         dailyBook: store.dailyBook,
+        previousBooks: store.previousBooks || [],
+        dailyFacts: store.dailyFacts,
         currentWeekPapers: store.currentWeekPapers,
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Loaded ${cefrLevel} daily bundle for ${dateKey} (refreshes at 4:00 AM). Add GEMINI_API_KEY in Secrets for live Gemini generation.`,
-      });
+        notice: `Synced ${cefrLevel} (Sync #${totalLessonsToday + 1} · ${dayVocabCount} vocab saved for ${dateKey}).`,
+      };
+    };
+
+    if (!ai) {
+      return res.json(applyLocalSeedSync());
     }
 
     try {
@@ -471,7 +599,7 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
 4. "dailyBook":
    - Today's book synthesis matching user's Book Interests (${di.books.join(', ')}): bookTitle, bookAuthor, category ("Wealth & High-Agency" | "Cognitive Mastery" | "Survival & Resilience" | "Strategic Thinking"), quote, quoteAuthor, coreThesis, 2 mentalModels ({title, explanation}), and survivalAndMoneyPrinciple.`;
 
-      const response = await ai.models.generateContent({
+      const geminiPromise = ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
@@ -708,18 +836,42 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const response = await Promise.race([
+        geminiPromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Fast local sync fallback')), 1200)
+        ),
+      ]);
 
-      // 1. Save Permanent Lesson for (dateKey, cefrLevel)
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const seedBundle = generateDynamicSeedEcosystem(
+        cefrLevel,
+        dateKey,
+        weekKey,
+        syncBatchIndex,
+        avoidLeadWords,
+        di
+      );
+
+      // 1. Save Permanent Lesson batch for (dateKey, cefrLevel) — prepend so previous syncs today are preserved (2 syncs = 10 vocab)
       const newLesson: DailyLesson = {
-        id: `lesson-${dateKey}-${cefrLevel}`,
+        id: `lesson-${dateKey}-${cefrLevel}-sync-${syncBatchIndex + 1}-${Date.now()}`,
         dateKey,
         cefrLevel,
-        title: parsed.lesson?.title || `ATLAS ${cefrLevel} Daily Mastery`,
-        vocab: parsed.lesson?.vocab || [],
-        grammar: parsed.lesson?.grammar || [],
-        phrases: parsed.lesson?.phrases || [],
-        exercises: parsed.lesson?.exercises || [],
+        title: parsed.lesson?.title || seedBundle.lesson.title,
+        vocab:
+          Array.isArray(parsed.lesson?.vocab) && parsed.lesson.vocab.length === 5
+            ? parsed.lesson.vocab
+            : seedBundle.lesson.vocab,
+        grammar:
+          Array.isArray(parsed.lesson?.grammar) && parsed.lesson.grammar.length === 5
+            ? parsed.lesson.grammar
+            : seedBundle.lesson.grammar,
+        phrases: parsed.lesson?.phrases || seedBundle.lesson.phrases,
+        exercises:
+          Array.isArray(parsed.lesson?.exercises) && parsed.lesson.exercises.length > 0
+            ? parsed.lesson.exercises
+            : seedBundle.lesson.exercises,
         scoreCorrect: null,
         scoreTotal: parsed.lesson?.exercises?.length || 10,
         vocabCompleted: false,
@@ -728,30 +880,41 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         source: 'ai',
       };
 
-      if (existingLessonIdx !== -1) {
-        store.lessons[existingLessonIdx] = newLesson;
-      } else {
-        store.lessons.unshift(newLesson);
-      }
+      store.lessons.unshift(newLesson);
 
-      // 2. Save Ephemeral Today-Only News
+      // 2. Save Today's News (prepend new sync batch and retain earlier syncs from today)
       if (Array.isArray(parsed.newsArticles) && parsed.newsArticles.length > 0) {
-        store.newsArticles = parsed.newsArticles.map((a: any, i: number) => ({
+        const incomingNews = parsed.newsArticles.map((a: any, i: number) => ({
           ...a,
-          id: `news-${dateKey}-${i + 1}`,
+          id: `news-${dateKey}-sync-${syncBatchIndex + 1}-${i + 1}`,
           dateKey,
           cefrLevel,
           isRead: false,
         }));
+        store.newsArticles =
+          syncBatchIndex > 0
+            ? [...incomingNews, ...store.newsArticles].slice(0, 15)
+            : incomingNews;
+      } else {
+        store.newsArticles =
+          syncBatchIndex > 0
+            ? [...seedBundle.newsArticles, ...store.newsArticles].slice(0, 15)
+            : seedBundle.newsArticles;
       }
       if (Array.isArray(parsed.oneLineBriefs) && parsed.oneLineBriefs.length > 0) {
         store.oneLineBriefs = parsed.oneLineBriefs;
       }
 
-      // 3. Save Ephemeral Today-Only Book Knowledge
+      // 3. Save Today's Book Knowledge (move old book to previousBooks on repeat sync)
+      if (syncBatchIndex > 0 && store.dailyBook) {
+        store.previousBooks = [
+          store.dailyBook,
+          ...(store.previousBooks || []).filter((b) => b.bookTitle !== store.dailyBook.bookTitle),
+        ].slice(0, 10);
+      }
       if (parsed.dailyBook) {
         store.dailyBook = {
-          id: `book-${dateKey}`,
+          id: `book-${dateKey}-sync-${syncBatchIndex + 1}`,
           dateKey,
           bookTitle: parsed.dailyBook.bookTitle,
           bookAuthor: parsed.dailyBook.bookAuthor,
@@ -763,19 +926,27 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
           survivalAndMoneyPrinciple: parsed.dailyBook.survivalAndMoneyPrinciple,
           isRead: false,
         };
+      } else {
+        store.dailyBook = seedBundle.dailyBook;
       }
 
-      // 4. Refresh Weekly 2 Research Papers if needed
-      const livePapers = await fetchTwoArxivPapersForTopics(di.research, weekKey);
-      if (livePapers.length === 2) {
-        const organized = organizeWeeklyResearchPapers(
-          store.currentWeekPapers,
-          store.previousResearchPapers,
-          livePapers,
-          weekKey
+      // 4. Prepend new daily facts and keep previous facts
+      if (syncBatchIndex > 0) {
+        store.dailyFacts = [...seedBundle.dailyFacts, ...(store.dailyFacts || [])].slice(0, 15);
+      } else {
+        store.dailyFacts = seedBundle.dailyFacts;
+      }
+
+      // 5. Refresh Weekly 2 Research Papers (archive old 2 into previousResearchPapers)
+      if (syncBatchIndex > 0) {
+        const archived = [...store.currentWeekPapers, ...store.previousResearchPapers];
+        const uniqueArchive = Array.from(
+          new Map(archived.map((item) => [item.title, item])).values()
+        ).slice(0, 30);
+        store.currentWeekPapers = seedBundle.researchPapers.slice(0, 2);
+        store.previousResearchPapers = uniqueArchive.filter(
+          (p) => !store.currentWeekPapers.some((c) => c.title === p.title)
         );
-        store.currentWeekPapers = organized.currentWeekPapers;
-        store.previousResearchPapers = organized.previousResearchPapers;
       }
 
       if (store.profile.streakDays === 0) {
@@ -783,6 +954,10 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
       }
       store.profile.generatedCycles[cycleKey] = new Date().toISOString();
       saveStore(store);
+
+      const dayVocabCount = store.lessons
+        .filter((l) => l.dateKey === dateKey)
+        .reduce((acc, l) => acc + l.vocab.length, 0);
 
       return res.json({
         alreadyGeneratedToday: false,
@@ -790,43 +965,20 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         dateKey,
         cefrLevel,
         lesson: newLesson,
+        lessons: store.lessons,
         newsArticles: store.newsArticles,
         oneLineBriefs: store.oneLineBriefs,
         dailyBook: store.dailyBook,
+        previousBooks: store.previousBooks || [],
+        dailyFacts: store.dailyFacts || INITIAL_DAILY_FACTS,
         currentWeekPapers: store.currentWeekPapers,
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Generated today's complete ${cefrLevel} ecosystem via Gemini AI.`,
+        notice: `Synced ${cefrLevel} via Gemini AI (Sync #${syncBatchIndex + 1} · ${dayVocabCount} vocab saved for ${dateKey}).`,
       });
     } catch (_error: any) {
-      const seededLesson = getSeedLessonForLevel(cefrLevel, dateKey);
-      if (existingLessonIdx !== -1) {
-        store.lessons[existingLessonIdx] = seededLesson;
-      } else {
-        store.lessons.unshift(seededLesson);
-      }
-      if (store.profile.streakDays === 0) {
-        store.profile.streakDays = 1;
-      }
-      store.profile.generatedCycles[cycleKey] = new Date().toISOString();
-      saveStore(store);
-
-      return res.json({
-        alreadyGeneratedToday: false,
-        cycleKey,
-        dateKey,
-        cefrLevel,
-        lesson: seededLesson,
-        newsArticles: store.newsArticles,
-        oneLineBriefs: store.oneLineBriefs,
-        dailyBook: store.dailyBook,
-        currentWeekPapers: store.currentWeekPapers,
-        previousResearchPapers: store.previousResearchPapers,
-        profile: store.profile,
-        storageStats: getStorageStats(store),
-        notice: `Generated today's ${cefrLevel} curriculum and saved to your study archive.`,
-      });
+      return res.json(applyLocalSeedSync());
     }
   });
 
@@ -971,12 +1123,18 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
     ).slice(0, 30);
 
     const fetched = await fetchTwoArxivPapersForTopics(topics, store.activeWeekKey);
-    if (fetched.length > 0) {
-      store.currentWeekPapers = fetched.slice(0, 2);
-      store.previousResearchPapers = uniqueArchive.filter(
-        (p) => !store.currentWeekPapers.some((c) => c.title === p.title)
-      );
-    }
+    const fallbackPapers = generateDynamicSeedEcosystem(
+      store.profile.cefrLevel,
+      store.activeCycleDateKey,
+      store.activeWeekKey,
+      store.previousResearchPapers.length + 1
+    ).researchPapers;
+
+    const incoming = fetched.length >= 2 ? fetched.slice(0, 2) : fallbackPapers.slice(0, 2);
+    store.currentWeekPapers = incoming;
+    store.previousResearchPapers = uniqueArchive.filter(
+      (p) => !store.currentWeekPapers.some((c) => c.title === p.title)
+    );
     saveStore(store);
 
     res.json({
@@ -1042,12 +1200,11 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
     store.profile.xpPoints = ptResult.newXp;
     saveStore(store);
 
-    const ai = getGenAIClient();
-    if (!ai) {
+    const buildLocalEvaluation = () => {
       const hasTarget = sentence
         .toLowerCase()
         .includes(targetWordOrRule.split(' ')[0].toLowerCase());
-      return res.json({
+      return {
         bandEstimate: hasTarget ? 'IELTS Band 8.0' : 'IELTS Band 7.0',
         feedback: hasTarget
           ? `Strong active usage of "${targetWordOrRule}". Your clause structure is clear and academically grounded.`
@@ -1056,7 +1213,12 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         pointsAwarded: ptResult.pointsAwarded,
         profile: store.profile,
         pointsLedger: store.pointsLedger,
-      });
+      };
+    };
+
+    const ai = getGenAIClient();
+    if (!ai) {
+      return res.json(buildLocalEvaluation());
     }
 
     try {
@@ -1088,8 +1250,8 @@ Return JSON with:
         profile: store.profile,
         pointsLedger: store.pointsLedger,
       });
-    } catch (error: any) {
-      return res.status(500).json({ error: error?.message || 'Evaluation failed.' });
+    } catch (_error: any) {
+      return res.json(buildLocalEvaluation());
     }
   });
 

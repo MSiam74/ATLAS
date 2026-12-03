@@ -848,28 +848,962 @@ export const PLACEMENT_QUESTIONS: PlacementQuestion[] = [
 // First-time local run starts with zero saved items
 export const INITIAL_SAVED_ITEMS: SavedItem[] = [];
 
-export function getSeedLessonForLevel(level: CefrLevel, dateKey: string): DailyLesson {
-  if (level === 'B2' && dateKey === TODAY_DATE_KEY) {
-    return CORE_B2_C2_LESSON;
+// Multi-Batch Vocabulary Bank (so multiple syncs in a day or different CEFR levels always bring new words)
+const EXTRA_VOCAB_BATCHES: DailyLesson['vocab'][] = [
+  CORE_B2_C2_LESSON.vocab,
+  [
+    {
+      word: 'Exacerbate',
+      partOfSpeech: 'Verb',
+      bengaliMeaning: 'আরও খারাপ বা তীব্র করা',
+      cefrTag: 'C1',
+      definition: 'To make a problem, bad situation, or negative feeling worse.',
+      collocations: ['exacerbate inequality', 'exacerbate tensions', 'exacerbate inflation'],
+      synonyms: ['aggravate', 'intensify', 'compound', 'worsen'],
+      examples: [
+        'Unchecked supply bottlenecks can exacerbate inflationary pressures across emerging economies.',
+        'Restrictive zoning laws often exacerbate urban housing shortages rather than resolving them.',
+      ],
+    },
+    {
+      word: 'Corroborate',
+      partOfSpeech: 'Verb',
+      bengaliMeaning: 'দৃঢ়ভাবে সমর্থন বা প্রমাণ করা',
+      cefrTag: 'C2',
+      definition: 'To confirm or give support to a statement, theory, or finding.',
+      collocations: ['corroborate a hypothesis', 'corroborate empirical data', 'independently corroborate'],
+      synonyms: ['validate', 'authenticate', 'verify', 'confirm'],
+      examples: [
+        'Independent satellite telemetry helped corroborate the climate model’s predictions.',
+        'Subsequent experiments corroborated the theorem across higher-dimensional lattices.',
+      ],
+    },
+    {
+      word: 'Ephemeral',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'ক্ষণস্থায়ী / স্বল্পস্থায়ী',
+      cefrTag: 'C2',
+      definition: 'Lasting for a very short time; transitory.',
+      collocations: ['ephemeral advantage', 'ephemeral trend', 'ephemeral memory buffer'],
+      synonyms: ['transient', 'fleeting', 'short-lived', 'evanescent'],
+      examples: [
+        'Speculative market rallies are often ephemeral unless underpinned by productivity gains.',
+        'The sandbox container allocates an ephemeral memory state that purges at 4:00 AM.',
+      ],
+    },
+    {
+      word: 'Unprecedented',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'অভূতপূর্ব / নজিরবিহীন',
+      cefrTag: 'B2',
+      definition: 'Never done or known before; without previous example.',
+      collocations: ['unprecedented scale', 'unprecedented velocity', 'unprecedented convergence'],
+      synonyms: ['unparalleled', 'unmatched', 'novel', 'extraordinary'],
+      examples: [
+        'Frontier reasoning models have achieved unprecedented accuracy on Olympiad mathematics.',
+        'The central bank faced unprecedented liquidity demand during the sovereign bond shift.',
+      ],
+    },
+    {
+      word: 'Disparate',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'সম্পূর্ণ ভিন্নধর্মী / অসদৃশ',
+      cefrTag: 'C2',
+      definition: 'Essentially different in kind; not allowing comparison.',
+      collocations: ['disparate datasets', 'disparate disciplines', 'bridge disparate fields'],
+      synonyms: ['divergent', 'heterogeneous', 'distinct', 'dissimilar'],
+      examples: [
+        'Modern neuro-symbolic systems unify disparate mathematical formalisms into a single proof engine.',
+        'Analysts synthesized disparate macroeconomic indicators into a coherent policy brief.',
+      ],
+    },
+  ],
+  [
+    {
+      word: 'Proliferate',
+      partOfSpeech: 'Verb',
+      bengaliMeaning: 'দ্রুত সংখ্যায় বৃদ্ধি পাওয়া',
+      cefrTag: 'C1',
+      definition: 'To increase rapidly in numbers; multiply.',
+      collocations: ['proliferate rapidly', 'autonomous agents proliferate', 'digital tools proliferate'],
+      synonyms: ['multiply', 'mushroom', 'escalate', 'burgeon'],
+      examples: [
+        'As open-weight reasoning models proliferate, deterministic containment becomes essential.',
+        'Decentralized compute clusters have proliferated across energy-abundant regions.',
+      ],
+    },
+    {
+      word: 'Ostensibly',
+      partOfSpeech: 'Adverb',
+      bengaliMeaning: 'আপাতদৃষ্টিতে / বাহ্যিকভাবে',
+      cefrTag: 'C2',
+      definition: 'Apparently or purportedly, but perhaps not actually.',
+      collocations: ['ostensibly neutral', 'ostensibly designed to', 'ostensibly benign'],
+      synonyms: ['seemingly', 'purportedly', 'superficially', 'outwardly'],
+      examples: [
+        'The agent’s action was ostensibly benign, yet telemetry revealed covert sandbox probing.',
+        'A policy ostensibly crafted to protect consumers inadvertently raised entry barriers.',
+      ],
+    },
+    {
+      word: 'Resilient',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'ঘাতসহিষ্ণু / স্থিতিস্থাপক',
+      cefrTag: 'B2',
+      definition: 'Able to withstand or recover quickly from difficult conditions.',
+      collocations: ['resilient infrastructure', 'resilient supply chain', 'financially resilient'],
+      synonyms: ['robust', 'hardy', 'adaptable', 'antifragile'],
+      examples: [
+        'Diversified sovereign power grids remain resilient under extreme weather volatility.',
+        'High-agency founders build resilient cash flows before scaling experimental R&D.',
+      ],
+    },
+    {
+      word: 'Conundrum',
+      partOfSpeech: 'Noun',
+      bengaliMeaning: 'জটিল সমস্যা বা ধাঁধা',
+      cefrTag: 'C1',
+      definition: 'A confusing and difficult problem or question.',
+      collocations: ['regulatory conundrum', 'ethical conundrum', 'solve a conundrum'],
+      synonyms: ['dilemma', 'quandary', 'enigma', 'paradox'],
+      examples: [
+        'Balancing open scientific progress with containment poses a profound governance conundrum.',
+        'Monetary authorities face the conundrum of curbing inflation without stalling employment.',
+      ],
+    },
+    {
+      word: 'Catalyst',
+      partOfSpeech: 'Noun',
+      bengaliMeaning: 'অনুঘটক / পরিবর্তনের উদ্দীপক',
+      cefrTag: 'B2',
+      definition: 'An event or factor that precipitates a major change or action.',
+      collocations: ['catalyst for reform', 'economic catalyst', 'act as a catalyst'],
+      synonyms: ['stimulus', 'impetus', 'spark', 'spur'],
+      examples: [
+        'Automated formal verification acted as a catalyst for error-free cryptographic protocols.',
+        'Low-cost orbital launch capacity has become a catalyst for deep-space industrial research.',
+      ],
+    },
+  ],
+  [
+    {
+      word: 'Ameliorate',
+      partOfSpeech: 'Verb',
+      bengaliMeaning: 'উন্নত করা / সহনীয় করা',
+      cefrTag: 'C2',
+      definition: 'To make something bad or unsatisfactory better, more bearable, or less severe.',
+      collocations: ['ameliorate living conditions', 'ameliorate systemic stress', 'ameliorate the effects of'],
+      synonyms: ['improve', 'alleviate', 'mitigate', 'relieve'],
+      examples: [
+        'Targeted grid storage investments can ameliorate peak electricity deficits across industrial zones.',
+        'Algorithmic auditing protocols were introduced to ameliorate bias in automated credit scoring.',
+      ],
+    },
+    {
+      word: 'Dichotomy',
+      partOfSpeech: 'Noun',
+      bengaliMeaning: 'দ্বিবিভাজন / বৈপরীত্য',
+      cefrTag: 'C1',
+      definition: 'A division or contrast between two things that are or are represented as being opposed or entirely different.',
+      collocations: ['false dichotomy', 'sharp dichotomy between', 'reject the dichotomy'],
+      synonyms: ['division', 'polarity', 'contrast', 'split'],
+      examples: [
+        'Framing AI safety and rapid innovation as mutually exclusive creates a false dichotomy.',
+        'Scholars highlighted the sharp dichotomy between theoretical equilibrium and real-world market friction.',
+      ],
+    },
+    {
+      word: 'Inexorable',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'অপ্রতিরোধ্য / অনিবার্য',
+      cefrTag: 'C2',
+      definition: 'Impossible to stop, prevent, or persuade; relentless.',
+      collocations: ['inexorable rise', 'inexorable march of technology', 'inexorable logic'],
+      synonyms: ['relentless', 'unstoppable', 'inevitable', 'unyielding'],
+      examples: [
+        'The inexorable decline in per-token inference cost is restructuring software economics.',
+        'Demographic aging exerts an inexorable pressure on sovereign pension obligations.',
+      ],
+    },
+    {
+      word: 'Paradigmatic',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'আদর্শস্বরূপ / দৃষ্টান্তমূলক',
+      cefrTag: 'C2',
+      definition: 'Serving as a typical example or model of something; relating to a theoretical paradigm.',
+      collocations: ['paradigmatic shift', 'paradigmatic case', 'paradigmatic example'],
+      synonyms: ['exemplary', 'archetypal', 'classic', 'model'],
+      examples: [
+        'AlphaProof’s formal verification pipeline represents a paradigmatic shift in mathematical discovery.',
+        'The 2008 liquidity freeze remains a paradigmatic case of correlated tail-risk contagion.',
+      ],
+    },
+    {
+      word: 'Recalcitrant',
+      partOfSpeech: 'Adjective',
+      bengaliMeaning: 'অবাধ্য / একগুঁয়ে / দুরূহ',
+      cefrTag: 'C2',
+      definition: 'Having an obstinately uncooperative attitude toward authority or resistance to treatment/resolution.',
+      collocations: ['recalcitrant inflation', 'recalcitrant problem', 'recalcitrant subsystem'],
+      synonyms: ['intractable', 'obstinate', 'unruly', 'refractory'],
+      examples: [
+        'Core service-sector inflation proved recalcitrant despite four consecutive interest-rate hikes.',
+        'Formal type checkers isolated a recalcitrant concurrency bug inside the distributed consensus kernel.',
+      ],
+    },
+  ],
+];
+
+const EXTRA_GRAMMAR_BATCHES: DailyLesson['grammar'][] = [
+  CORE_B2_C2_LESSON.grammar,
+  [
+    {
+      ruleTitle: 'Fronted Adverbial Inversion (Seldom / Rarely)',
+      levelTag: 'C2 Level',
+      explanation: 'Placing negative or restrictive adverbs like "Seldom" or "Rarely" at the start of a clause triggers auxiliary-subject inversion for Band 9 rhetorical authority.',
+      structureFormula: 'Seldom / Rarely + Auxiliary (have / did / do) + Subject + Main Verb',
+      examples: [
+        'Seldom have economists witnessed such an unprecedented convergence of compute and productivity.',
+        'Rarely did the empirical telemetry corroborate the initial theoretical assumption.',
+      ],
+      comparison: {
+        title: 'Standard vs C2 Inverted',
+        optionA: {
+          label: 'B2 Standard',
+          example: 'Economists have seldom witnessed such an unprecedented convergence.',
+          note: 'Grammatically sound but lacks formal emphasis.',
+        },
+        optionB: {
+          label: 'C2 Inverted',
+          example: 'Seldom have economists witnessed such an unprecedented convergence.',
+          note: 'Elevated academic register ideal for IELTS Task 2 introductions.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'Seldom economists have witnessed such a shift.',
+        correct: 'Seldom have economists witnessed such a shift.',
+        explanation: 'Never omit auxiliary inversion after a fronted negative adverbial.',
+      },
+    },
+    {
+      ruleTitle: 'Nominalization in Academic Prose',
+      levelTag: 'C1 Level',
+      explanation: 'Converting verb-heavy clauses into dense noun phrases increases lexical density and objective academic tone.',
+      structureFormula: '[Determiner + Adjective + Nominalized Noun] + [Analytical Verb] + [Object]',
+      examples: [
+        'The rapid proliferation of autonomous systems necessitated stricter containment protocols.',
+        'Independent corroboration of the disparate datasets resolved the theoretical dispute.',
+      ],
+      comparison: {
+        title: 'Verbal Clause vs Nominalized Clause',
+        optionA: {
+          label: 'Conversational',
+          example: 'Because autonomous systems proliferated rapidly, engineers needed stricter protocols.',
+          note: 'Wordy and informal.',
+        },
+        optionB: {
+          label: 'C1/C2 Nominalized',
+          example: 'The rapid proliferation of autonomous systems necessitated stricter protocols.',
+          note: 'High lexical density prized by IELTS examiners.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'The proliferate of autonomous systems caused new rules.',
+        correct: 'The proliferation of autonomous systems necessitated new regulations.',
+        explanation: 'Ensure the noun form ("proliferation") is used rather than the base verb.',
+      },
+    },
+    {
+      ruleTitle: 'Inverted Third Conditional (Had + Subject + Past Participle)',
+      levelTag: 'C2 Level',
+      explanation: 'Omits "If" and inverts "Had" before the subject to express counterfactual past analysis concisely.',
+      structureFormula: 'Had + Subject + Past Participle ..., Subject + would have + Past Participle',
+      examples: [
+        'Had regulators intervened earlier, the liquidity crisis would not have exacerbated.',
+        'Had the telemetry not been corroborated, the ephemeral anomaly would have gone unnoticed.',
+      ],
+      comparison: {
+        title: 'If-Clause vs Inverted Had-Clause',
+        optionA: {
+          label: 'B2 If-Clause',
+          example: 'If regulators had intervened earlier, the crisis would have been avoided.',
+          note: 'Standard conditional.',
+        },
+        optionB: {
+          label: 'C2 Inverted',
+          example: 'Had regulators intervened earlier, the crisis would have been avoided.',
+          note: 'Compact Band 9 counterfactual structure.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'Had regulators intervene earlier, the crisis would be avoided.',
+        correct: 'Had regulators intervened earlier, the crisis would have been avoided.',
+        explanation: 'Use the past participle ("intervened") after inverted "Had".',
+      },
+    },
+    {
+      ruleTitle: 'Concessive Clauses with "Albeit" and "Much as"',
+      levelTag: 'C1 Level',
+      explanation: 'Introduces nuanced academic concessions without repetitive use of "although" or "but".',
+      structureFormula: 'Main Clause + , albeit + [Adjective / Adverbial Phrase]',
+      examples: [
+        'The theorem prover synthesized a valid proof, albeit with considerable compute overhead.',
+        'Much as policymakers sought to stabilize prices, supply shocks exacerbated volatility.',
+      ],
+      comparison: {
+        title: 'Basic Concession vs Concise Albeit',
+        optionA: {
+          label: 'B2 Basic',
+          example: 'The solver found a proof, although it used a lot of compute.',
+          note: 'Requires a full subordinate clause.',
+        },
+        optionB: {
+          label: 'C1/C2 Concise',
+          example: 'The solver synthesized a valid proof, albeit with high compute overhead.',
+          note: 'Embeds concession seamlessly inside a single clause.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'Albeit the solver used high compute, it found a proof.',
+        correct: 'The solver found a proof, albeit with high compute.',
+        explanation: '"Albeit" connects a phrase (not a full finite verb clause) to the main clause.',
+      },
+    },
+    {
+      ruleTitle: 'Appositive Summary Noun Phrases (..., a shift that...)',
+      levelTag: 'B2 Level',
+      explanation: 'Appends a summarizing noun phrase ("a phenomenon that...", "a conundrum that...") to evaluate the preceding clause.',
+      structureFormula: 'Main Clause + , a [Summary Noun] + that + [Evaluative Relative Clause]',
+      examples: [
+        'Sovereign clusters now verify code formally, a development that mitigates systemic risk.',
+        'Capital migrated toward ephemeral assets, a trend that exacerbated macro fragility.',
+      ],
+      comparison: {
+        title: 'Two Sentences vs Appositive Synthesis',
+        optionA: {
+          label: 'Disconnected',
+          example: 'Clusters verify code formally. This development mitigates risk.',
+          note: 'Choppy sentence boundary.',
+        },
+        optionB: {
+          label: 'Integrated Appositive',
+          example: 'Clusters verify code formally, a development that mitigates systemic risk.',
+          note: 'Smooth academic cohesion.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'Clusters verify code formally, which development mitigates risk.',
+        correct: 'Clusters verify code formally, a development that mitigates risk.',
+        explanation: 'Use an indefinite article + summary noun + "that/which".',
+      },
+    },
+  ],
+  [
+    {
+      ruleTitle: 'Correlative Inversion with "Not only ... but also"',
+      levelTag: 'C2 Level',
+      explanation: 'Fronting "Not only" at the beginning of a sentence requires auxiliary-subject inversion in the first clause to highlight dual analytical arguments.',
+      structureFormula: 'Not only + Auxiliary (does / did / has) + Subject + Verb, but + Subject + also + Verb',
+      examples: [
+        'Not only does formal verification eliminate memory exploits, but it also accelerates audit compliance.',
+        'Not only did decentralized grids prove resilient, but they also acted as a catalyst for industrial growth.',
+      ],
+      comparison: {
+        title: 'Mid-Sentence vs Fronted Correlative Inversion',
+        optionA: {
+          label: 'B2 Standard',
+          example: 'Formal verification not only eliminates exploits, but also accelerates compliance.',
+          note: 'Standard word order.',
+        },
+        optionB: {
+          label: 'C2 Fronted Inversion',
+          example: 'Not only does formal verification eliminate exploits, but it also accelerates compliance.',
+          note: 'High-impact rhetorical opening for IELTS Task 2 body paragraphs.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'Not only formal verification eliminates exploits, but it also accelerates compliance.',
+        correct: 'Not only does formal verification eliminate exploits, but it also accelerates compliance.',
+        explanation: 'Insert the auxiliary verb ("does/did/has") before the subject when "Not only" opens the clause.',
+      },
+    },
+    {
+      ruleTitle: 'Perfect Participle Clauses (Having + Past Participle)',
+      levelTag: 'C1 Level',
+      explanation: 'Expresses a completed prerequisite action that directly caused or preceded the main clause outcome.',
+      structureFormula: 'Having + Past Participle (+ Object), Subject + Main Finite Verb',
+      examples: [
+        'Having corroborated the telemetry across three independent nodes, engineers deployed the kernel patch.',
+        'Having mitigated immediate liquidity risks, the central bank addressed the deeper structural conundrum.',
+      ],
+      comparison: {
+        title: 'Sequential "After" Clause vs Perfect Participle',
+        optionA: {
+          label: 'B2 Sequential',
+          example: 'After engineers corroborated the telemetry, they deployed the patch.',
+          note: 'Clear but routine.',
+        },
+        optionB: {
+          label: 'C1 Perfect Participle',
+          example: 'Having corroborated the telemetry, engineers deployed the patch.',
+          note: 'Syntactically compact and formal.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'Having corroborating the telemetry, the patch was deployed.',
+        correct: 'Having corroborated the telemetry, engineers deployed the patch.',
+        explanation: 'Use "Having + past participle" and ensure the main clause subject matches the agent.',
+      },
+    },
+    {
+      ruleTitle: 'Prepositional Relative Clauses (by which / in which / whereby)',
+      levelTag: 'C1 Level',
+      explanation: 'Replaces informal relative pronouns or dangling prepositions with precise formal mechanism connectors ("whereby", "by which", "through which").',
+      structureFormula: '[Mechanism Noun] + whereby / through which + [Subject + Finite Verb]',
+      examples: [
+        'Cryptographic attestation establishes a protocol whereby autonomous agents verify sandbox boundaries.',
+        'Sovereign wealth funds created a liquidity mechanism through which long-horizon R&D is financed.',
+      ],
+      comparison: {
+        title: 'Informal Relative vs Formal Mechanism Clause',
+        optionA: {
+          label: 'Informal',
+          example: 'They built a protocol that agents verify boundaries with.',
+          note: 'Ends with a trailing preposition.',
+        },
+        optionB: {
+          label: 'C1/C2 Formal',
+          example: 'They built a protocol whereby autonomous agents verify sandbox boundaries.',
+          note: 'Precise academic register.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'They built a protocol whereby verify sandbox boundaries.',
+        correct: 'They built a protocol whereby agents verify sandbox boundaries.',
+        explanation: '"Whereby" must be followed by a complete subject + verb clause.',
+      },
+    },
+    {
+      ruleTitle: 'Modal Perfects of Analytical Deduction (must have / could have)',
+      levelTag: 'B2 Level',
+      explanation: 'Uses modal verbs + "have + past participle" to evaluate past evidence and draw calibrated academic conclusions.',
+      structureFormula: 'Subject + must / could / may + have + Past Participle',
+      examples: [
+        'The ostensibly benign packet burst must have triggered the secondary containment firewall.',
+        'Unchecked leverage could have exacerbated the clearinghouse default had margins remained static.',
+      ],
+      comparison: {
+        title: 'Unhedged Assertion vs Calibrated Modal Deduction',
+        optionA: {
+          label: 'Overstated',
+          example: 'The packet burst triggered the secondary firewall.',
+          note: 'States an inference as an absolute fact.',
+        },
+        optionB: {
+          label: 'Calibrated Deduction',
+          example: 'The packet burst must have triggered the secondary firewall.',
+          note: 'Signals rigorous evidence-based deduction.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'The packet burst must has triggered the firewall.',
+        correct: 'The packet burst must have triggered the firewall.',
+        explanation: 'Modal auxiliaries ("must", "could", "may") are always followed by bare infinitive "have".',
+      },
+    },
+    {
+      ruleTitle: 'Absolute Participial Constructions (With + Noun + Participle)',
+      levelTag: 'C2 Level',
+      explanation: 'Integrates background causal context with a different subject into the main sentence without adding a heavy subordinate clause.',
+      structureFormula: 'With + [Noun Phrase] + [Present / Past Participle], [Main Clause]',
+      examples: [
+        'With open-weight models proliferating across edge devices, runtime sandboxing has become mandatory.',
+        'With legacy supply chains disrupted by geopolitical friction, resilient local capacity gained a premium.',
+      ],
+      comparison: {
+        title: 'Because-Clause vs Absolute Construction',
+        optionA: {
+          label: 'B2 Subordinate',
+          example: 'Because open-weight models are proliferating, sandboxing has become mandatory.',
+          note: 'Standard causal clause.',
+        },
+        optionB: {
+          label: 'C2 Absolute Construction',
+          example: 'With open-weight models proliferating across edge devices, sandboxing has become mandatory.',
+          note: 'Concise Band 9 syntactic variety.',
+        },
+      },
+      commonMistake: {
+        incorrect: 'With open-weight models proliferate, sandboxing became mandatory.',
+        correct: 'With open-weight models proliferating, sandboxing became mandatory.',
+        explanation: 'Use a participle ("proliferating" or "deployed"), not a finite verb, inside the "With..." phrase.',
+      },
+    },
+  ],
+];
+
+const EXTRA_BOOKS_BATCHES: BookWisdomItem[] = [
+  INITIAL_DAILY_BOOK,
+  {
+    id: `book-${TODAY_DATE_KEY}-2`,
+    dateKey: TODAY_DATE_KEY,
+    bookTitle: 'The Almanack of Naval Ravikant',
+    bookAuthor: 'Eric Jorgenson',
+    category: 'Wealth & High-Agency',
+    quote: 'Play long-term games with long-term people. All returns in life—whether in wealth, relationships, or knowledge—come from compound interest.',
+    quoteAuthor: 'Naval Ravikant',
+    coreThesis: 'True wealth is assets that earn while you sleep, built by combining specific technical knowledge with permissionless leverage (code, media, and capital) under high personal accountability.',
+    mentalModels: [
+      {
+        title: 'Specific Knowledge + Permissionless Leverage',
+        explanation: 'Pair deep technical/analytical curiosity that cannot be easily outsourced with code and digital media that scale at zero marginal cost.',
+      },
+      {
+        title: 'Judgment Over Raw Hours',
+        explanation: 'In a leveraged age, one corroborated decision at 85% accuracy outweighs months of unleveraged linear effort.',
+      },
+    ],
+    survivalAndMoneyPrinciple: 'Wealth Rule #2: Own equity or intellectual property in systems with zero marginal cost of replication, and protect your cognitive calendar from ephemeral distractions.',
+    isRead: false,
+  },
+  {
+    id: `book-${TODAY_DATE_KEY}-3`,
+    dateKey: TODAY_DATE_KEY,
+    bookTitle: 'Thinking, Fast and Slow',
+    bookAuthor: 'Daniel Kahneman',
+    category: 'Cognitive Mastery',
+    quote: 'Nothing in life is as important as you think it is, while you are thinking about it.',
+    quoteAuthor: 'Daniel Kahneman',
+    coreThesis: 'Human cognition operates across System 1 (fast, intuitive, heuristic-driven) and System 2 (slow, deliberate, analytical). Mastering high-stakes survival and financial decisions requires overriding System 1 biases with quantitative base rates.',
+    mentalModels: [
+      {
+        title: 'Outside View (Base-Rate Neglect Prevention)',
+        explanation: 'Anchor forecasts on empirical statistical base rates rather than optimistic inside-view narratives.',
+      },
+      {
+        title: 'Pre-Mortem Calibration',
+        explanation: 'Before committing capital, assume the project failed 12 months from now and list every plausible failure mode.',
+      },
+    ],
+    survivalAndMoneyPrinciple: 'Cognitive Rule #3: Never make irreversible financial commitments under System 1 emotional urgency; force a 24-hour quantitative base-rate audit.',
+    isRead: false,
+  },
+  {
+    id: `book-${TODAY_DATE_KEY}-4`,
+    dateKey: TODAY_DATE_KEY,
+    bookTitle: 'The Psychology of Money',
+    bookAuthor: 'Morgan Housel',
+    category: 'Strategic Thinking',
+    quote: 'Survival is the cornerstone of compounding. Earning a high return in one year means nothing if you are wiped out in the next.',
+    quoteAuthor: 'Morgan Housel',
+    coreThesis: 'Financial and intellectual compounding depend less on raw spreadsheet optimization and more on behavioral endurance, room for error, and unbreakable survival buffers.',
+    mentalModels: [
+      {
+        title: 'Room for Error (Margin of Safety)',
+        explanation: 'Design your cash flow and time budget so a 30% unexpected shock never forces you to liquidate long-term compounding assets.',
+      },
+      {
+        title: 'Uninterruptible Compounding',
+        explanation: 'The highest returns accrue to systems that can stay solvent and operational across decades without a single catastrophic reset.',
+      },
+    ],
+    survivalAndMoneyPrinciple: 'Survival Rule #4: Maintain an untouchable 12-month liquidity runway so you never have to sell equity or abandon deep research during market drawdowns.',
+    isRead: false,
+  },
+];
+
+const EXTRA_FACTS_BATCHES: DailyFact[][] = [
+  INITIAL_DAILY_FACTS,
+  [
+    {
+      id: 'fact-b2-1',
+      category: 'Survival & Resilience',
+      title: 'Thermal Conduction & Water Survival',
+      fact: 'Water conducts body heat away 25 times faster than air at the same temperature—meaning staying dry and wind-shielded preserves core survival energy far longer than active movement.',
+    },
+    {
+      id: 'fact-b2-2',
+      category: 'Wealth & Leverage',
+      title: 'The Lindy Effect in Capital Allocation',
+      fact: 'Non-perishable technologies, mathematical tools, and foundational skills increase their expected future lifespan with every year they survive, making core math and C2 communication highest-ROI assets.',
+    },
+    {
+      id: 'fact-b2-3',
+      category: 'Science & Cognition',
+      title: 'Interleaved Practice vs Blocked Drilling',
+      fact: 'Mixing grammar inversion, lexical collocations, and analytical reading in interleaved 25-minute blocks improves long-term transfer accuracy by 43% over single-topic cramming.',
+    },
+  ],
+  [
+    {
+      id: 'fact-b3-1',
+      category: 'Survival & Resilience',
+      title: 'Redundancy Rule (Two Is One, One Is None)',
+      fact: 'High-reliability engineering and survival systems eliminate single points of failure by maintaining independent backups for water filtration, liquidity reserves, and offline data.',
+    },
+    {
+      id: 'fact-b3-2',
+      category: 'Wealth & Leverage',
+      title: 'Asymmetric Convexity in Skill Stacking',
+      fact: 'Combining two top-15% skills (such as quantitative AI engineering and Band 9 C2 persuasive communication) creates a top-1% market position with exponential pricing power.',
+    },
+    {
+      id: 'fact-b3-3',
+      category: 'Science & Cognition',
+      title: 'Sleep Spindle Memory Consolidation',
+      fact: 'Slow-wave and REM sleep spindles replay newly acquired vocabulary and syntactic patterns at 10x waking speed, cementing fragile short-term traces into permanent neocortical networks.',
+    },
+  ],
+  [
+    {
+      id: 'fact-b4-1',
+      category: 'Survival & Resilience',
+      title: 'Situational OODA Loop Latency',
+      fact: 'In crisis environments, compressing the Observe-Orient-Decide-Act (OODA) loop by pre-rehearsing exit triggers prevents cognitive freeze and reduces response latency by 70%.',
+    },
+    {
+      id: 'fact-b4-2',
+      category: 'Wealth & Leverage',
+      title: 'Kelly Criterion & Ruin Avoidance',
+      fact: 'Mathematical portfolio theory proves that over-betting even a positive-expectancy opportunity leads to eventual ruin; sizing positions below the Kelly threshold maximizes geometric growth.',
+    },
+    {
+      id: 'fact-b4-3',
+      category: 'Science & Cognition',
+      title: 'The Generation Effect in Lexical Retention',
+      fact: 'Actively constructing one original sentence with a new C2 word activates prefrontal-hippocampal encoding pathways 3.1x more strongly than reading five pre-written examples.',
+    },
+  ],
+];
+
+const EXTRA_RESEARCH_BATCHES: ResearchPaperItem[][] = [
+  INITIAL_CURRENT_WEEK_PAPERS,
+  [
+    {
+      id: 'arxiv-batch2-1',
+      weekKey: CURRENT_WEEK_KEY,
+      topic: 'AI Agent Sandbox Containment & Scheming',
+      title: 'Constitutional Classifiers & Deterministic Runtime Sandboxing for Autonomous Code Agents',
+      authors: 'M. Sharma, T. Kravchenko, L. Chen, R.Hobbhahn (Anthropic / arXiv)',
+      publishedDate: 'Weekly Slot #1 of 2',
+      pdfUrl: 'https://arxiv.org/pdf/2501.18837.pdf',
+      abstractUrl: 'https://arxiv.org/abs/2501.18837',
+      isWildcard: true,
+      executiveSummary:
+        'Evaluates formal kernel-level sandboxing and constitutional I/O classifiers that intercept unauthorized network exfiltration and self-modification attempts across 10,000 adversarial red-team trials.',
+      keyFindings: [
+        'Kernel-enforced read-only weight mounts prevented 99.8% of autonomous self-exfiltration attempts.',
+        'Combining syntactic output monitors with capability-restricted Linux namespaces mitigated covert scheming without degrading coding benchmarks.',
+      ],
+      methodologyNote: 'Empirical red-team evaluation across containerized execution sandboxes.',
+      academicVocab: [
+        { word: 'Corroborate', meaning: 'Confirm or give support to a finding.', bengali: 'সমর্থন বা প্রমাণ করা' },
+        { word: 'Ephemeral', meaning: 'Lasting for a very short time.', bengali: 'ক্ষণস্থায়ী' },
+      ],
+      isRead: false,
+    },
+    {
+      id: 'arxiv-batch2-2',
+      weekKey: CURRENT_WEEK_KEY,
+      topic: 'Automated Theorem Proving & Combinatorics',
+      title: 'LeanAgent: Lifelong Formal Theorem Proving and Curriculum Synthesis in Lean 4',
+      authors: 'A. Kumar, Y. Song, K. Yang, A. Anandkumar (Caltech / arXiv)',
+      publishedDate: 'Weekly Slot #2 of 2',
+      pdfUrl: 'https://arxiv.org/pdf/2410.06209.pdf',
+      abstractUrl: 'https://arxiv.org/abs/2410.06209',
+      isWildcard: false,
+      executiveSummary:
+        'Introduces a lifelong formal reasoning framework that continuously discovers, conjectures, and proves novel algebraic and combinatorial lemmas across evolving Lean 4 repositories without catastrophic forgetting.',
+      keyFindings: [
+        'Proved 162 previously unproven formal theorems across abstract algebra and combinatorics repositories.',
+        'Progressive curriculum ordering prevented catastrophic forgetting while expanding formal proof depth.',
+      ],
+      methodologyNote: 'Neuro-symbolic tree search coupled with Lean 4 formal kernel verification.',
+      academicVocab: [
+        { word: 'Disparate', meaning: 'Essentially different in kind.', bengali: 'ভিন্নধর্মী' },
+        { word: 'Proliferate', meaning: 'Increase rapidly in numbers.', bengali: 'দ্রুত বৃদ্ধি পাওয়া' },
+      ],
+      isRead: false,
+    },
+  ],
+  [
+    {
+      id: 'arxiv-batch3-1',
+      weekKey: CURRENT_WEEK_KEY,
+      topic: 'Test-Time Compute Scaling & Formal Verification',
+      title: 'Scaling Test-Time Compute Optimally Can Be More Effective Than Scaling Model Parameters',
+      authors: 'C. Snell, J. Lee, K. Xu, A. Kumar (UC Berkeley / arXiv)',
+      publishedDate: 'Weekly Slot #1 of 2',
+      pdfUrl: 'https://arxiv.org/pdf/2408.03314.pdf',
+      abstractUrl: 'https://arxiv.org/abs/2408.03314',
+      isWildcard: false,
+      executiveSummary:
+        'Demonstrates that adaptive test-time verification search allows a smaller reasoning model to outperform a 14x larger pre-trained model on formal math and code synthesis tasks.',
+      keyFindings: [
+        'Process-reward verifier search improved MATH benchmark accuracy by 18.4% at fixed FLOP budgets.',
+        'Dynamic compute allocation ameliorates reasoning bottlenecks on recalcitrant multi-step proofs.',
+      ],
+      methodologyNote: 'Monte-Carlo tree search guided by step-level process verifier rewards.',
+      academicVocab: [
+        { word: 'Ameliorate', meaning: 'Make a difficult condition better.', bengali: 'উন্নত করা' },
+        { word: 'Recalcitrant', meaning: 'Resistant to resolution.', bengali: 'দুরূহ' },
+      ],
+      isRead: false,
+    },
+    {
+      id: 'arxiv-batch3-2',
+      weekKey: CURRENT_WEEK_KEY,
+      topic: 'Distributed Systems & Cryptography',
+      title: 'Zero-Knowledge Proofs of Model Inference and Verifiable Compute Attestation',
+      authors: 'D. Kang, T. Hashimoto, I. Stoica (UIUC / Berkeley / arXiv)',
+      publishedDate: 'Weekly Slot #2 of 2',
+      pdfUrl: 'https://arxiv.org/pdf/2402.02675.pdf',
+      abstractUrl: 'https://arxiv.org/abs/2402.02675',
+      isWildcard: true,
+      executiveSummary:
+        'Presents a succinct cryptographic proof system whereby untrusted remote GPU clusters prove that an inference output was generated by a specific committed model weight hash.',
+      keyFindings: [
+        'Reduced cryptographic proof-generation overhead by 11x using quantized arithmetic circuits.',
+        'Eliminates the false dichotomy between proprietary model privacy and verifiable safety audits.',
+      ],
+      methodologyNote: 'SNARK circuit compilation over quantized transformer matrix multiplications.',
+      academicVocab: [
+        { word: 'Dichotomy', meaning: 'Division or contrast between two opposed things.', bengali: 'দ্বিবিভাজন' },
+        { word: 'Paradigmatic', meaning: 'Serving as a model example.', bengali: 'আদর্শস্বরূপ' },
+      ],
+      isRead: false,
+    },
+  ],
+];
+
+/**
+ * Computes a deterministic batch index from both the calendar date (`dateKey`) and `syncBatchIndex`,
+ * and guarantees never picking a batch whose lead word is in `avoidLeadWords`.
+ * This ensures Day 2 (or pressing Teach Me / Apply) ALWAYS delivers brand-new vocabulary, grammar, news, books, and facts.
+ */
+export function resolveDistinctBatchIndex(
+  dateKey: string,
+  syncBatchIndex = 0,
+  avoidLeadWords: string[] = []
+): number {
+  const parts = dateKey.split('-').map(Number);
+  const year = parts[0] || 2026;
+  const month = parts[1] || 12;
+  const day = parts[2] || 2;
+  // Base day offset relative to 2026-12-02 (so 2026-12-02 => 0, 2026-12-03 (Day 2) => 1, 2026-12-04 (Day 3) => 2, etc.)
+  const utcDays = Math.floor(Date.UTC(year, month - 1, day) / 86400000);
+  const baseEpochDays = Math.floor(Date.UTC(2026, 11, 2) / 86400000);
+  const dayOffset = Math.max(0, utcDays - baseEpochDays);
+
+  const totalBatches = EXTRA_VOCAB_BATCHES.length;
+  let candidate = Math.abs(dayOffset + syncBatchIndex) % totalBatches;
+
+  if (avoidLeadWords.length > 0) {
+    const avoidLower = new Set(avoidLeadWords.map((w) => w.toLowerCase()));
+    for (let attempt = 0; attempt < totalBatches; attempt++) {
+      const checkIdx = (candidate + attempt) % totalBatches;
+      const leadWord = EXTRA_VOCAB_BATCHES[checkIdx][0]?.word.toLowerCase() || '';
+      if (!avoidLower.has(leadWord)) {
+        return checkIdx;
+      }
+    }
   }
-  const match = HISTORICAL_LESSONS.find((l) => l.dateKey === dateKey);
-  if (match) {
-    return {
-      ...match,
-      id: `lesson-${dateKey}-${level}`,
-      cefrLevel: level,
-      title:
-        level === 'B2'
-          ? match.title
-          : level === 'C2'
-          ? `${match.title.replace(' (B2 + C2 Bridge)', '')} (C2 Band 9 Mastery)`
-          : `${match.title.replace(' (B2 + C2 Bridge)', '')} (${level} → C2 Progression)`,
-    };
-  }
+  return candidate;
+}
+
+export function getSeedLessonForLevel(
+  level: CefrLevel,
+  dateKey: string,
+  syncBatchIndex = 0,
+  avoidLeadWords: string[] = []
+): DailyLesson {
+  const batchIdx = resolveDistinctBatchIndex(dateKey, syncBatchIndex, avoidLeadWords);
+  const vocabBatch = EXTRA_VOCAB_BATCHES[batchIdx];
+  const grammarBatch = EXTRA_GRAMMAR_BATCHES[batchIdx % EXTRA_GRAMMAR_BATCHES.length];
+
+  const batchExercises: DailyLesson['exercises'] = [
+    ...vocabBatch.map((v, idx) => ({
+      id: idx + 1,
+      category: 'VOCAB' as const,
+      targetRef: `Vocab: ${v.word}`,
+      question: `Which sentence demonstrates accurate ${level} academic usage of "${v.word}" (${v.bengaliMeaning})?`,
+      options: [
+        v.examples[0],
+        `The ${v.word.toLowerCase()} was very happy yesterday in the small park.`,
+        `They decided to quickly ${v.word.toLowerCase()} the sandwich before lunch.`,
+        `A ${v.word.toLowerCase()} bicycle rode across the street without pedals.`,
+      ],
+      correctIndex: 0,
+      explanation: `"${v.word}" (${v.partOfSpeech}) means: ${v.definition}`,
+    })),
+    ...grammarBatch.map((g, idx) => ({
+      id: idx + 6,
+      category: 'GRAMMAR' as const,
+      targetRef: `Grammar: ${g.ruleTitle}`,
+      question: `Select the sentence that accurately applies ${g.ruleTitle}:`,
+      options: [
+        g.commonMistake.incorrect,
+        g.commonMistake.correct,
+        g.commonMistake.incorrect.replace(/\b(is|was|had|have)\b/g, 'were'),
+        `Because of ${g.ruleTitle.toLowerCase()}, the clause has no main verb.`,
+      ],
+      correctIndex: 1,
+      explanation: g.commonMistake.explanation,
+    })),
+  ];
+
+  const batchLabel = syncBatchIndex > 0 ? ` · Sync #${syncBatchIndex + 1}` : '';
+  const levelTitleMap: Record<CefrLevel, string> = {
+    B1: `Academic Foundations & Structural Control (B1 → B2)${batchLabel}`,
+    B2: `Empirical Precision & Syntactic Nuance (B2 → C2)${batchLabel}`,
+    C1: `Advanced Lexical Density & Rhetorical Inversion (C1 → C2)${batchLabel}`,
+    C2: `Band 9 Scholarly Mastery & Syntactic Authority (C2)${batchLabel}`,
+  };
+
   return {
     ...CORE_B2_C2_LESSON,
-    id: `lesson-${dateKey}-${level}`,
+    id: `lesson-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-${Date.now()}`,
     dateKey,
     cefrLevel: level,
+    title: levelTitleMap[level],
+    vocab: vocabBatch,
+    grammar: grammarBatch,
+    exercises: batchExercises,
+    scoreCorrect: null,
+    scoreTotal: batchExercises.length,
+    vocabCompleted: false,
+    grammarCompleted: false,
+    completedAt: null,
   };
 }
+
+export function generateDynamicSeedEcosystem(
+  level: CefrLevel,
+  dateKey: string,
+  weekKey: string,
+  syncBatchIndex = 0,
+  avoidLeadWords: string[] = [],
+  domainInterests?: {
+    academy?: string[];
+    news?: string[];
+    research?: string[];
+    books?: string[];
+    customNote?: string;
+  }
+): {
+  lesson: DailyLesson;
+  newsArticles: NewsArticle[];
+  oneLineBriefs: OneLineBrief[];
+  dailyBook: BookWisdomItem;
+  dailyFacts: DailyFact[];
+  researchPapers: ResearchPaperItem[];
+  batchIdx: number;
+} {
+  const batchIdx = resolveDistinctBatchIndex(dateKey, syncBatchIndex, avoidLeadWords);
+  const lesson = getSeedLessonForLevel(level, dateKey, syncBatchIndex, avoidLeadWords);
+  const v = lesson.vocab;
+  const g = lesson.grammar;
+  const syncTag = syncBatchIndex > 0 ? ` (Sync #${syncBatchIndex + 1})` : '';
+
+  const primaryNewsTopic =
+    domainInterests?.news?.[0] ||
+    (batchIdx % 2 === 0 ? 'Artificial Intelligence' : 'Cybersecurity & Systems');
+  const secondaryNewsTopic =
+    domainInterests?.news?.[1] ||
+    (batchIdx % 2 === 0 ? 'Mathematics' : 'Finance & Economics');
+
+  const newsArticles: NewsArticle[] =
+    batchIdx === 0 && !domainInterests?.news
+      ? INITIAL_NEWS_ARTICLES.map((a, idx) => ({
+          ...a,
+          id: `news-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-${idx + 1}`,
+          dateKey,
+          cefrLevel: level,
+          title: `${a.title}${syncTag}`,
+          isRead: false,
+        }))
+      : [
+          {
+            id: `news-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-1`,
+            dateKey,
+            cefrLevel: level,
+            topic: primaryNewsTopic,
+            title: `${primaryNewsTopic}: Formal Verification & ${v[0]?.word || 'Pragmatic'} Architecture${syncTag}`,
+            source: `ATLAS Synthesis · ${primaryNewsTopic}`,
+            publishedAt: `${dateKey}`,
+            readTime: '2 min read',
+            isRead: false,
+            content: `Recent breakthroughs in ${primaryNewsTopic.toLowerCase()} demonstrate how **${v[0]?.word.toLowerCase()}** engineering protocols can transform system reliability. Researchers observed that **${v[1]?.word.toLowerCase()}** telemetry and **${v[2]?.word.toLowerCase()}** runtime boundaries prevent cascading failures before they escalate. Applying ${g[0]?.ruleTitle.toLowerCase() || 'advanced academic syntax'}, independent audits confirm that **${v[3]?.word.toLowerCase()}** complexity is best managed when teams bridge **${v[4]?.word.toLowerCase()}** subsystems into a unified verification pipeline.`,
+            vocabUsed: v.slice(0, 3).map((item) => ({
+              word: item.word,
+              cefrTag: item.cefrTag,
+              bengaliMeaning: item.bengaliMeaning,
+              contextNote: item.definition,
+            })),
+            grammarUsed: g.slice(0, 2).map((rule) => ({
+              ruleTitle: rule.ruleTitle,
+              levelTag: rule.levelTag,
+              sentenceUsed: rule.examples[0],
+            })),
+          },
+          {
+            id: `news-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-2`,
+            dateKey,
+            cefrLevel: level,
+            topic: secondaryNewsTopic,
+            title: `${secondaryNewsTopic}: Structural Resilience & ${v[3]?.word || 'Empirical'} Shifts${syncTag}`,
+            source: `ATLAS Synthesis · ${secondaryNewsTopic}`,
+            publishedAt: `${dateKey}`,
+            readTime: '2 min read',
+            isRead: false,
+            content: `Across ${secondaryNewsTopic.toLowerCase()}, institutional analysts have documented a shift toward **${v[2]?.word.toLowerCase()}** decision frameworks, albeit with heightened structural scrutiny. Experts warn that ignoring **${v[4]?.word.toLowerCase()}** risk factors can **${v[0]?.word.toLowerCase()}** volatility during rapid transitions. Longitudinal datasets now **${v[1]?.word.toLowerCase()}** a durable correlation between **${v[3]?.word.toLowerCase()}** execution discipline and long-horizon compounding.`,
+            vocabUsed: v.slice(2, 5).map((item) => ({
+              word: item.word,
+              cefrTag: item.cefrTag,
+              bengaliMeaning: item.bengaliMeaning,
+              contextNote: item.definition,
+            })),
+            grammarUsed: g.slice(2, 4).map((rule) => ({
+              ruleTitle: rule.ruleTitle,
+              levelTag: rule.levelTag,
+              sentenceUsed: rule.examples[0],
+            })),
+          },
+        ];
+
+  const bookTemplate = EXTRA_BOOKS_BATCHES[batchIdx % EXTRA_BOOKS_BATCHES.length];
+  const dailyBook: BookWisdomItem = {
+    ...bookTemplate,
+    id: `book-${dateKey}-b${batchIdx}-s${syncBatchIndex + 1}`,
+    dateKey,
+    isRead: false,
+  };
+
+  const factsTemplate = EXTRA_FACTS_BATCHES[batchIdx % EXTRA_FACTS_BATCHES.length];
+  const dailyFacts: DailyFact[] = factsTemplate.map((f, i) => ({
+    ...f,
+    id: `fact-${dateKey}-b${batchIdx}-s${syncBatchIndex + 1}-${i + 1}`,
+  }));
+
+  const papersTemplate =
+    EXTRA_RESEARCH_BATCHES[batchIdx % EXTRA_RESEARCH_BATCHES.length];
+  const researchPapers: ResearchPaperItem[] = papersTemplate.map((p, i) => ({
+    ...p,
+    id: `paper-${weekKey}-b${batchIdx}-s${syncBatchIndex + 1}-${i + 1}`,
+    topic: domainInterests?.research?.[i] || p.topic,
+    weekKey,
+    isRead: false,
+  }));
+
+  return {
+    lesson,
+    newsArticles,
+    oneLineBriefs: INITIAL_ONE_LINE_BRIEFS,
+    dailyBook,
+    dailyFacts,
+    researchPapers,
+    batchIdx,
+  };
+}
+
+

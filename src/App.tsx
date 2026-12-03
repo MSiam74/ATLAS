@@ -29,10 +29,12 @@ import {
   INITIAL_POINTS_LEDGER,
   INITIAL_DAILY_FACTS,
   getSeedLessonForLevel,
+  generateDynamicSeedEcosystem,
 } from './lib/seedData';
 import {
   getNext4AmRefreshInfo,
   getStudyCycleDateKey,
+  getCurrentWeekKey,
   awardTaskPoints,
   type CefrLevel,
   type DailyLesson,
@@ -95,6 +97,7 @@ const SIDEBAR_ITEMS: {
 ];
 
 interface LocalPersistedState {
+  activeCycleDateKey?: string;
   profile: UserProfile;
   lessons: DailyLesson[];
   newsArticles: NewsArticle[];
@@ -102,6 +105,7 @@ interface LocalPersistedState {
   currentWeekPapers: ResearchPaperItem[];
   previousResearchPapers: ResearchPaperItem[];
   dailyBook: BookWisdomItem;
+  previousBooks?: BookWisdomItem[];
   dailyFacts: DailyFact[];
   savedItems: SavedItem[];
   pointsLedger: PointEvent[];
@@ -114,7 +118,12 @@ function loadInitialLocalStorageState(): LocalPersistedState {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<LocalPersistedState>;
         if (parsed && parsed.profile) {
+          const parsedRefreshHour = parsed.profile.dailyRefreshHour ?? 4;
           return {
+            activeCycleDateKey:
+              parsed.activeCycleDateKey ||
+              parsed.lessons?.[0]?.dateKey ||
+              getStudyCycleDateKey(new Date(), parsedRefreshHour),
             profile: {
               ...DEFAULT_USER_PROFILE,
               ...parsed.profile,
@@ -142,6 +151,7 @@ function loadInitialLocalStorageState(): LocalPersistedState {
               ? parsed.previousResearchPapers
               : [],
             dailyBook: parsed.dailyBook || INITIAL_DAILY_BOOK,
+            previousBooks: Array.isArray(parsed.previousBooks) ? parsed.previousBooks : [],
             dailyFacts:
               Array.isArray(parsed.dailyFacts) && parsed.dailyFacts.length > 0
                 ? parsed.dailyFacts
@@ -156,6 +166,7 @@ function loadInitialLocalStorageState(): LocalPersistedState {
     }
   }
   return {
+    activeCycleDateKey: getStudyCycleDateKey(new Date(), DEFAULT_USER_PROFILE.dailyRefreshHour ?? 4),
     profile: DEFAULT_USER_PROFILE,
     lessons: HISTORICAL_LESSONS,
     newsArticles: INITIAL_NEWS_ARTICLES,
@@ -163,6 +174,7 @@ function loadInitialLocalStorageState(): LocalPersistedState {
     currentWeekPapers: INITIAL_CURRENT_WEEK_PAPERS,
     previousResearchPapers: INITIAL_PREVIOUS_PAPERS,
     dailyBook: INITIAL_DAILY_BOOK,
+    previousBooks: [],
     dailyFacts: INITIAL_DAILY_FACTS,
     savedItems: INITIAL_SAVED_ITEMS,
     pointsLedger: INITIAL_POINTS_LEDGER,
@@ -180,6 +192,9 @@ export default function App() {
 
   // Persisted Application State (starts at zero on first run, progressively saved in localStorage)
   const [profile, setProfile] = useState<UserProfile>(initialLocal.profile);
+  const [pendingCefrLevel, setPendingCefrLevel] = useState<CefrLevel>(
+    initialLocal.profile.cefrLevel
+  );
   const [lessons, setLessons] = useState<DailyLesson[]>(initialLocal.lessons);
   const [newsArticles, setNewsArticles] = useState<NewsArticle[]>(initialLocal.newsArticles);
   const [oneLineBriefs, setOneLineBriefs] = useState<OneLineBrief[]>(initialLocal.oneLineBriefs);
@@ -190,6 +205,9 @@ export default function App() {
     initialLocal.previousResearchPapers
   );
   const [dailyBook, setDailyBook] = useState<BookWisdomItem>(initialLocal.dailyBook);
+  const [previousBooks, setPreviousBooks] = useState<BookWisdomItem[]>(
+    initialLocal.previousBooks || []
+  );
   const [dailyFacts, setDailyFacts] = useState<DailyFact[]>(initialLocal.dailyFacts);
   const [savedItems, setSavedItems] = useState<SavedItem[]>(initialLocal.savedItems);
   const [pointsLedger, setPointsLedger] = useState<PointEvent[]>(initialLocal.pointsLedger);
@@ -209,9 +227,26 @@ export default function App() {
     typeof window !== 'undefined' && Boolean(window.localStorage.getItem(LOCAL_STORAGE_KEY))
   );
 
+  const [nowTick, setNowTick] = useState<Date>(() => new Date());
   const refreshHour = profile.dailyRefreshHour ?? 4;
-  const todayCycleKey = getStudyCycleDateKey(new Date(), refreshHour);
-  const refreshInfo = getNext4AmRefreshInfo(new Date(), refreshHour);
+  const todayCycleKey = getStudyCycleDateKey(nowTick, refreshHour);
+  const todayWeekKey = getCurrentWeekKey(nowTick, refreshHour);
+  const refreshInfo = getNext4AmRefreshInfo(nowTick, refreshHour);
+  const [activeCycleDateKey, setActiveCycleDateKey] = useState<string>(
+    initialLocal.activeCycleDateKey || todayCycleKey
+  );
+
+  // Live clock ticker to detect 4:00 AM (or user-configured refreshHour) daily boundary rollover automatically
+  useEffect(() => {
+    const clockInterval = setInterval(() => {
+      setNowTick(new Date());
+    }, 10000);
+    return () => clearInterval(clockInterval);
+  }, []);
+
+  useEffect(() => {
+    setPendingCefrLevel(profile.cefrLevel);
+  }, [profile.cefrLevel]);
 
   // Sync theme with <html class="dark">
   useEffect(() => {
@@ -228,6 +263,7 @@ export default function App() {
     if (typeof window === 'undefined') return;
     try {
       const payload: LocalPersistedState = {
+        activeCycleDateKey,
         profile,
         lessons,
         newsArticles,
@@ -235,6 +271,7 @@ export default function App() {
         currentWeekPapers,
         previousResearchPapers,
         dailyBook,
+        previousBooks,
         dailyFacts,
         savedItems,
         pointsLedger,
@@ -254,6 +291,7 @@ export default function App() {
       // Ignore quota errors
     }
   }, [
+    activeCycleDateKey,
     profile,
     lessons,
     newsArticles,
@@ -261,6 +299,7 @@ export default function App() {
     currentWeekPapers,
     previousResearchPapers,
     dailyBook,
+    previousBooks,
     dailyFacts,
     savedItems,
     pointsLedger,
@@ -286,6 +325,9 @@ export default function App() {
         if (Array.isArray(data.previousResearchPapers))
           setPreviousResearchPapers(data.previousResearchPapers);
         if (data.dailyBook) setDailyBook(data.dailyBook);
+        if (Array.isArray(data.previousBooks)) setPreviousBooks(data.previousBooks);
+        if (Array.isArray(data.dailyFacts) && data.dailyFacts.length > 0)
+          setDailyFacts(data.dailyFacts);
         if (Array.isArray(data.savedItems)) setSavedItems(data.savedItems);
         if (Array.isArray(data.pointsLedger)) setPointsLedger(data.pointsLedger);
       } catch {
@@ -362,12 +404,23 @@ export default function App() {
   };
 
   // Current active daily lesson for selected CEFR level
+  // Uses avoidLeadWords from earlier lessons so Day 2 never repeats Day 1's vocabulary
   const currentLesson: DailyLesson = useMemo(() => {
     const exactMatch = lessons.find(
       (l) => l.dateKey === todayCycleKey && l.cefrLevel === profile.cefrLevel
     );
     if (exactMatch) return exactMatch;
-    return getSeedLessonForLevel(profile.cefrLevel, todayCycleKey);
+    const anyTodayMatch = lessons.find((l) => l.dateKey === todayCycleKey);
+    if (anyTodayMatch) return anyTodayMatch;
+    const previousWords = lessons
+      .map((l) => l.vocab?.[0]?.word)
+      .filter((w): w is string => Boolean(w));
+    return getSeedLessonForLevel(
+      profile.cefrLevel,
+      todayCycleKey,
+      lessons.length,
+      previousWords
+    );
   }, [lessons, profile.cefrLevel, todayCycleKey]);
 
   const alreadyGeneratedTodayForCurrentLevel = Boolean(
@@ -401,33 +454,55 @@ export default function App() {
     showToast('Saved custom interests to local storage.');
   };
 
+  const handleApplyInterestsAndSync = async (domainInterests: DomainInterests) => {
+    await handleUpdateProfile({
+      domainInterests,
+      interests: domainInterests.news,
+    });
+    await handleTeachMeDailyCycle(true, profile.cefrLevel, domainInterests, true);
+  };
+
   const handleTopBarLevelSelect = (val: string) => {
     if (val === 'TAKE_PLACEMENT_TEST') {
       setPlacementTestOpen(true);
       return;
     }
     const newLevel = val as CefrLevel;
-    handleUpdateProfile({ cefrLevel: newLevel });
-    showToast(`Switched level to CEFR ${newLevel}`);
+    setPendingCefrLevel(newLevel);
   };
 
-  // Master Daily Generation ("Teach Me Today's Lesson")
-  const handleTeachMeDailyCycle = async (forceRegenerate = false) => {
-    setActiveNav('academy');
+  // Master Daily Generation & Apply Sync ("Teach Me" / "Apply" / Automatic 4:00 AM Rollover)
+  // Pulls all data and applies it; brings new data even for the same level,
+  // sets old generated data as previous, and accumulates (e.g. 2 syncs in a day = 10 vocab saved for that day).
+  const handleTeachMeDailyCycle = async (
+    forceRegenerate = true,
+    targetLevelOverride?: CefrLevel,
+    domainInterestsOverride?: DomainInterests,
+    stayOnCurrentTab = false
+  ) => {
+    const targetLevel: CefrLevel = targetLevelOverride || pendingCefrLevel || profile.cefrLevel;
+    const activeInterests: DomainInterests =
+      domainInterestsOverride ||
+      profile.domainInterests ||
+      DEFAULT_USER_PROFILE.domainInterests;
+
+    if (targetLevel !== profile.cefrLevel) {
+      await handleUpdateProfile({ cefrLevel: targetLevel });
+    }
+    if (!stayOnCurrentTab) {
+      setActiveNav('academy');
+    }
     setIsGeneratingDailyCycle(true);
 
-    const immediateLesson = getSeedLessonForLevel(profile.cefrLevel, todayCycleKey);
-    setLessons((prev) => {
-      const exists = prev.some(
-        (l) => l.dateKey === immediateLesson.dateKey && l.cefrLevel === immediateLesson.cefrLevel
-      );
-      if (exists) return prev;
-      return [immediateLesson, ...prev];
-    });
-    setProfile((prev) => ({
-      ...prev,
-      streakDays: Math.max(1, prev.streakDays),
-    }));
+    const displayedWord = currentLesson.vocab?.[0]?.word;
+    const avoidLeadWords = Array.from(
+      new Set(
+        [
+          displayedWord,
+          ...lessons.slice(0, 3).map((l) => l.vocab?.[0]?.word),
+        ].filter((w): w is string => Boolean(w))
+      )
+    );
 
     const shouldForce = forceRegenerate || Boolean(profile.allowManualRefresh);
     try {
@@ -435,18 +510,22 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          cefrLevel: profile.cefrLevel,
+          cefrLevel: targetLevel,
           forceRegenerate: shouldForce,
+          currentDisplayedWord: displayedWord,
+          domainInterests: activeInterests,
+          dateKey: todayCycleKey,
+          dailyRefreshHour: refreshHour,
         }),
       });
       const data = await res.json();
       if (data.lesson) {
         setLessons((prev) => {
-          const filtered = prev.filter(
-            (l) => !(l.dateKey === data.lesson.dateKey && l.cefrLevel === data.lesson.cefrLevel)
-          );
+          const filtered = prev.filter((l) => l.id !== data.lesson.id);
           return [data.lesson, ...filtered];
         });
+      } else if (Array.isArray(data.lessons) && data.lessons.length > 0) {
+        setLessons(data.lessons);
       }
       if (Array.isArray(data.newsArticles) && data.newsArticles.length > 0) {
         setNewsArticles(data.newsArticles);
@@ -457,38 +536,96 @@ export default function App() {
       if (data.dailyBook) {
         setDailyBook(data.dailyBook);
       }
+      if (Array.isArray(data.previousBooks)) {
+        setPreviousBooks(data.previousBooks);
+      }
+      if (Array.isArray(data.dailyFacts) && data.dailyFacts.length > 0) {
+        setDailyFacts(data.dailyFacts);
+      }
       if (Array.isArray(data.currentWeekPapers) && data.currentWeekPapers.length > 0) {
         setCurrentWeekPapers(data.currentWeekPapers);
       }
       if (Array.isArray(data.previousResearchPapers)) {
         setPreviousResearchPapers(data.previousResearchPapers);
       }
+      setActiveCycleDateKey(todayCycleKey);
       setProfile((prev) => ({
         ...prev,
+        cefrLevel: targetLevel,
+        domainInterests: activeInterests,
+        interests: activeInterests.news,
         streakDays: Math.max(1, prev.streakDays),
         generatedCycles: {
           ...(prev.generatedCycles || {}),
-          [`${todayCycleKey}_${prev.cefrLevel}`]: new Date().toISOString(),
+          [`${todayCycleKey}_${targetLevel}`]: new Date().toISOString(),
         },
       }));
       showToast(
         data.notice ||
-          `Generated today's ${profile.cefrLevel} lesson & saved to local storage.`
+          `Synced ${targetLevel} curriculum & saved to local storage.`
       );
     } catch {
+      const existingTodayCount = lessons.filter((l) => l.dateKey === todayCycleKey).length;
+      const fallbackBundle = generateDynamicSeedEcosystem(
+        targetLevel,
+        todayCycleKey,
+        todayWeekKey,
+        lessons.length + 1,
+        avoidLeadWords,
+        activeInterests
+      );
+      setLessons((prev) => [fallbackBundle.lesson, ...prev]);
+      setNewsArticles((prev) =>
+        existingTodayCount > 0
+          ? [...fallbackBundle.newsArticles, ...prev].slice(0, 15)
+          : fallbackBundle.newsArticles
+      );
+      setOneLineBriefs(fallbackBundle.oneLineBriefs);
+      if (existingTodayCount > 0 && dailyBook) {
+        setPreviousBooks((prev) =>
+          [dailyBook, ...prev.filter((b) => b.bookTitle !== dailyBook.bookTitle)].slice(0, 10)
+        );
+      }
+      setDailyBook(fallbackBundle.dailyBook);
+      setDailyFacts((prev) =>
+        existingTodayCount > 0
+          ? [...fallbackBundle.dailyFacts, ...prev].slice(0, 15)
+          : fallbackBundle.dailyFacts
+      );
+      setCurrentWeekPapers(fallbackBundle.researchPapers.slice(0, 2));
+      setActiveCycleDateKey(todayCycleKey);
       setProfile((prev) => ({
         ...prev,
+        cefrLevel: targetLevel,
+        domainInterests: activeInterests,
+        interests: activeInterests.news,
         streakDays: Math.max(1, prev.streakDays),
         generatedCycles: {
           ...(prev.generatedCycles || {}),
-          [`${todayCycleKey}_${prev.cefrLevel}`]: new Date().toISOString(),
+          [`${todayCycleKey}_${targetLevel}`]: new Date().toISOString(),
         },
       }));
-      showToast(`Generated today's ${profile.cefrLevel} lesson locally.`);
+      showToast(`Synced ${targetLevel} curriculum locally.`);
     } finally {
       setIsGeneratingDailyCycle(false);
     }
   };
+
+  // Automatic 4:00 AM (or user-configured dailyRefreshHour) Daily Refresh Rollover:
+  // Whenever the study cycle date rolls over to a new day (e.g. Day 2 at 4:00 AM or user's chosen time),
+  // or if past lessons exist from an earlier day and today's cycle has not yet been generated,
+  // automatically generate and ready the new day's lesson, vocab, grammar, exercises, news, book, and facts
+  // without requiring the user to press Teach Me.
+  useEffect(() => {
+    const hasPastDayLessons = lessons.some((l) => l.dateKey !== todayCycleKey);
+    const hasTodayLesson = lessons.some((l) => l.dateKey === todayCycleKey);
+    const cycleRolledOver = activeCycleDateKey !== todayCycleKey;
+
+    if ((cycleRolledOver || (hasPastDayLessons && !hasTodayLesson)) && !isGeneratingDailyCycle) {
+      setActiveCycleDateKey(todayCycleKey);
+      handleTeachMeDailyCycle(true, profile.cefrLevel, profile.domainInterests, true);
+    }
+  }, [todayCycleKey, activeCycleDateKey, lessons.length]);
 
   // Award Task Completion Points
   const handleAwardPoints = async (
@@ -952,29 +1089,42 @@ export default function App() {
               <span>{profile.xpPoints} pts</span>
             </div>
 
-            {/* CEFR Level Dropdown */}
-            <label htmlFor="top-cefr-selector" className="sr-only">
-              Select CEFR Level
-            </label>
-            <select
-              id="top-cefr-selector"
-              aria-label="Select CEFR Level"
-              value={profile.cefrLevel}
-              onChange={(e) => handleTopBarLevelSelect(e.target.value)}
-              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
-            >
-              <option value="B1">B1</option>
-              <option value="B2">B2 → C2</option>
-              <option value="C1">C1</option>
-              <option value="C2">C2</option>
-              <option value="TAKE_PLACEMENT_TEST">Level Test...</option>
-            </select>
+            {/* CEFR Level Dropdown + Apply Button */}
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="top-cefr-selector" className="sr-only">
+                Select CEFR Level
+              </label>
+              <select
+                id="top-cefr-selector"
+                aria-label="Select CEFR Level"
+                value={pendingCefrLevel}
+                onChange={(e) => handleTopBarLevelSelect(e.target.value)}
+                className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                <option value="B1">B1</option>
+                <option value="B2">B2 → C2</option>
+                <option value="C1">C1</option>
+                <option value="C2">C2</option>
+                <option value="TAKE_PLACEMENT_TEST">Level Test...</option>
+              </select>
+
+              <button
+                type="button"
+                data-testid="topbar-apply-cefr-btn"
+                disabled={isGeneratingDailyCycle}
+                onClick={() => handleTeachMeDailyCycle(true, pendingCefrLevel)}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                Apply
+              </button>
+            </div>
 
             {/* Master Daily Generation Button */}
             <button
               type="button"
+              data-testid="topbar-teach-me-btn"
               disabled={isGeneratingDailyCycle}
-              onClick={() => handleTeachMeDailyCycle(false)}
+              onClick={() => handleTeachMeDailyCycle(true, pendingCefrLevel)}
               className="px-3 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold hover:opacity-90 transition whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
               {isGeneratingDailyCycle ? '...' : 'Teach Me'}
@@ -1068,7 +1218,7 @@ export default function App() {
               dailyFacts={dailyFacts}
               onNavigate={(view) => setActiveNav(view as NavSection)}
               onOpenPlacementTest={() => setPlacementTestOpen(true)}
-              onTriggerTeachLesson={() => handleTeachMeDailyCycle(false)}
+              onTriggerTeachLesson={() => handleTeachMeDailyCycle(true)}
             />
           )}
 
@@ -1077,7 +1227,7 @@ export default function App() {
               profile={profile}
               lessons={lessons}
               onNavigate={(view) => setActiveNav(view as NavSection)}
-              onTriggerTeachLesson={() => handleTeachMeDailyCycle(false)}
+              onTriggerTeachLesson={() => handleTeachMeDailyCycle(true)}
             />
           )}
 
@@ -1089,7 +1239,7 @@ export default function App() {
               isGenerating={isGeneratingDailyCycle}
               alreadyGeneratedToday={alreadyGeneratedTodayForCurrentLevel}
               refreshCountdownLabel={`Resets ${refreshInfo.refreshHourLabel} (${refreshInfo.hoursRemaining}h ${refreshInfo.minutesRemaining}m)`}
-              onGenerateLesson={handleTeachMeDailyCycle}
+              onGenerateLesson={(force) => handleTeachMeDailyCycle(force, profile.cefrLevel)}
               onSubmitExerciseScore={handleSubmitExerciseScore}
               onCompleteSectionTask={(taskType) =>
                 handleAwardPoints(
@@ -1145,6 +1295,7 @@ export default function App() {
           {activeNav === 'books' && (
             <BooksAndWisdomView
               dailyBook={dailyBook}
+              previousBooks={previousBooks}
               refreshCountdownLabel={`Resets ${refreshInfo.refreshHourLabel} (${refreshInfo.hoursRemaining}h ${refreshInfo.minutesRemaining}m)`}
               onMarkBookRead={() =>
                 handleAwardPoints(
@@ -1165,7 +1316,7 @@ export default function App() {
                 profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests
               }
               onSaveDomainInterests={handleSaveDomainInterests}
-              onTriggerTeachMe={() => handleTeachMeDailyCycle(true)}
+              onApplyInterestsAndSync={handleApplyInterestsAndSync}
             />
           )}
 
@@ -1190,7 +1341,8 @@ export default function App() {
               profile={profile}
               onUpdateProfile={handleUpdateProfile}
               onOpenPlacementTest={() => setPlacementTestOpen(true)}
-              onTriggerManualRefresh={() => handleTeachMeDailyCycle(true)}
+              onApplyLevelAndSync={(lvl) => handleTeachMeDailyCycle(true, lvl)}
+              onTriggerManualRefresh={() => handleTeachMeDailyCycle(true, profile.cefrLevel)}
               onTestReminderNotification={(rem) => triggerReminderAlert(rem)}
               onResetAllProgress={handleResetAllProgress}
               onExportBackup={handleExportBackup}
@@ -1205,8 +1357,8 @@ export default function App() {
         isOpen={placementTestOpen}
         onClose={() => setPlacementTestOpen(false)}
         onApplyLevel={(level) => {
-          handleUpdateProfile({ cefrLevel: level });
-          showToast(`Calibrated your curriculum to CEFR ${level}!`);
+          setPendingCefrLevel(level);
+          handleTeachMeDailyCycle(true, level);
         }}
       />
     </div>
