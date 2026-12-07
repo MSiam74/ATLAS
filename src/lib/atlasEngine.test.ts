@@ -12,10 +12,12 @@ import {
   buildMonthCalendarGrid,
   buildPastWeekCalendar,
   aggregateLessonsForDate,
+  applyCurrentVocabToNewsArticles,
 } from './atlasEngine.ts';
 import {
   CORE_B2_C2_LESSON,
   PLACEMENT_QUESTIONS,
+  INITIAL_NEWS_ARTICLES,
   getSeedLessonForLevel,
   generateDynamicSeedEcosystem,
 } from './seedData.ts';
@@ -54,21 +56,61 @@ test('Day 2 rollover and Teach Me with avoidLeadWords always generate new vocab,
   assert.equal(teachMeSync.newsArticles[0].topic, 'Space & Astrophysics');
 });
 
-test('aggregateLessonsForDate accumulates 10 vocab and 10 grammar when synced 2 times on the same day and sets old data as previous', () => {
-  const firstSync = getSeedLessonForLevel('B2', '2026-12-02', 0);
-  const secondSync = getSeedLessonForLevel('B2', '2026-12-02', 1);
+test('aggregateLessonsForDate replaces active 5 vocab on Sync (moving old 5 to earlierVocab) and accumulates 10 active vocab on More', () => {
+  const initialSync = getSeedLessonForLevel('B2', '2026-12-02', 0, [], 'sync');
+  const secondSync = getSeedLessonForLevel(
+    'B2',
+    '2026-12-02',
+    1,
+    initialSync.vocab.map((v) => v.word),
+    'sync'
+  );
 
-  // Newest sync is prepended first
-  const dayLessons = [secondSync, firstSync];
-  const agg = aggregateLessonsForDate(dayLessons, '2026-12-02', 'B2');
+  // 1. Pressing Sync replaces active 5 vocab and puts initialSync into previousLessons / earlierVocab
+  const afterSync = aggregateLessonsForDate([secondSync, initialSync], '2026-12-02', 'B2');
+  assert.equal(afterSync.allVocab.length, 5);
+  assert.equal(afterSync.allGrammar.length, 5);
+  assert.equal(afterSync.allExercises.length, 10);
+  assert.equal(afterSync.previousLessons.length, 1);
+  assert.equal(afterSync.earlierVocab.length, 5);
+  assert.equal(afterSync.earlierVocab[0].word, initialSync.vocab[0].word);
 
-  assert.equal(agg.syncCount, 2);
-  assert.equal(agg.allVocab.length, 10);
-  assert.equal(agg.allGrammar.length, 10);
-  assert.equal(agg.allExercises.length, 20);
-  assert.equal(agg.latestLesson?.id, secondSync.id);
-  assert.equal(agg.previousLessons.length, 1);
-  assert.equal(agg.previousLessons[0].id, firstSync.id);
+  // 2. Pressing More (+5 Vocab) adds 5 more vocab to active without replacing, saving 10 total active vocab
+  const moreBatch = getSeedLessonForLevel(
+    'B2',
+    '2026-12-02',
+    2,
+    [...secondSync.vocab.map((v) => v.word), ...initialSync.vocab.map((v) => v.word)],
+    'more'
+  );
+  const afterMore = aggregateLessonsForDate([moreBatch, secondSync, initialSync], '2026-12-02', 'B2');
+  assert.equal(afterMore.allVocab.length, 10);
+  assert.equal(afterMore.allGrammar.length, 10);
+  assert.equal(afterMore.allExercises.length, 20);
+  assert.equal(afterMore.previousLessons.length, 1);
+  assert.equal(afterMore.earlierVocab.length, 5);
+});
+
+test('applyCurrentVocabToNewsArticles imports active Academy vocabulary and applies it onto news articles and searched news', () => {
+  const lesson = getSeedLessonForLevel('B2', '2026-12-02', 1, ['Pragmatic'], 'sync');
+  const syncedNews = applyCurrentVocabToNewsArticles(
+    INITIAL_NEWS_ARTICLES,
+    lesson.vocab,
+    lesson.grammar
+  );
+
+  assert.equal(syncedNews.length, INITIAL_NEWS_ARTICLES.length);
+  assert.ok(syncedNews[0].vocabUsed.some((v) => v.word === lesson.vocab[0].word));
+  assert.ok(syncedNews[0].content.includes(`**${lesson.vocab[0].word.toLowerCase()}**`));
+
+  const searchedNews = applyCurrentVocabToNewsArticles(
+    INITIAL_NEWS_ARTICLES,
+    lesson.vocab,
+    lesson.grammar,
+    'Semiconductor Fabrication'
+  );
+  assert.ok(searchedNews[0].topic.includes('Semiconductor Fabrication'));
+  assert.ok(searchedNews[0].title.includes('Semiconductor Fabrication'));
 });
 
 test('buildPastWeekCalendar returns 7 days (past 6 days + today) with progress', () => {

@@ -9,6 +9,10 @@ import {
   RefreshCw,
   CalendarRange,
   Send,
+  Plus,
+  ChevronDown,
+  ChevronUp,
+  History,
 } from 'lucide-react';
 import {
   gradeExercises,
@@ -27,7 +31,7 @@ interface EnglishAcademyViewProps {
   isGenerating: boolean;
   alreadyGeneratedToday: boolean;
   refreshCountdownLabel: string;
-  onGenerateLesson: (forceRegenerate: boolean) => void;
+  onGenerateLesson: (forceRegenerate: boolean, mode?: 'sync' | 'more') => void;
   onSubmitExerciseScore: (
     lessonId: string,
     scoreCorrect: number,
@@ -42,7 +46,6 @@ interface EnglishAcademyViewProps {
 
 type AcademyTab = 'vocab' | 'grammar' | 'exercises';
 type StudyMode = 'daily' | 'weekly' | 'monthly';
-type DailyBatchFilter = 'all_today' | 'latest' | 'previous';
 
 export function EnglishAcademyView({
   lesson,
@@ -58,7 +61,7 @@ export function EnglishAcademyView({
 }: EnglishAcademyViewProps) {
   const [activeTab, setActiveTab] = useState<AcademyTab>('vocab');
   const [studyMode, setStudyMode] = useState<StudyMode>('daily');
-  const [batchFilter, setBatchFilter] = useState<DailyBatchFilter>('all_today');
+  const [earlierExpanded, setEarlierExpanded] = useState<boolean>(false);
   const [answers, setAnswers] = useState<Record<number, number>>(lesson.userAnswers || {});
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [practiceInputs, setPracticeInputs] = useState<Record<string, string>>({});
@@ -66,23 +69,10 @@ export function EnglishAcademyView({
     Record<string, { bandEstimate: string; feedback: string; c2Upgrade: string; loading?: boolean }>
   >({});
 
-  // Aggregate all synced lessons for today's dateKey so 2 syncs = 10 vocab, 10 grammar, 20 exercises saved for today
+  // Aggregate today's active set (5 on Sync, 10 on More) vs earlier replaced batches (shown in collapsed option)
   const todayAgg = React.useMemo(
     () => aggregateLessonsForDate(allLessons, lesson.dateKey, lesson.cefrLevel),
     [allLessons, lesson.dateKey, lesson.cefrLevel]
-  );
-
-  const previousVocab = React.useMemo(
-    () => todayAgg.previousLessons.flatMap((l) => l.vocab),
-    [todayAgg.previousLessons]
-  );
-  const previousGrammar = React.useMemo(
-    () => todayAgg.previousLessons.flatMap((l) => l.grammar),
-    [todayAgg.previousLessons]
-  );
-  const previousExercises = React.useMemo(
-    () => todayAgg.previousLessons.flatMap((l) => l.exercises),
-    [todayAgg.previousLessons]
   );
 
   const reviewBundle =
@@ -90,26 +80,20 @@ export function EnglishAcademyView({
 
   const activeVocab: VocabItem[] = reviewBundle
     ? reviewBundle.vocabPool
-    : todayAgg.syncCount > 1 && batchFilter === 'all_today'
+    : todayAgg.allVocab.length > 0
     ? todayAgg.allVocab
-    : todayAgg.syncCount > 1 && batchFilter === 'previous'
-    ? previousVocab
     : lesson.vocab;
 
   const activeGrammar: GrammarRule[] = reviewBundle
     ? reviewBundle.grammarPool
-    : todayAgg.syncCount > 1 && batchFilter === 'all_today'
+    : todayAgg.allGrammar.length > 0
     ? todayAgg.allGrammar
-    : todayAgg.syncCount > 1 && batchFilter === 'previous'
-    ? previousGrammar
     : lesson.grammar;
 
   const activeExercises = reviewBundle
     ? reviewBundle.reviewExercises
-    : todayAgg.syncCount > 1 && batchFilter === 'all_today'
+    : todayAgg.allExercises.length > 0
     ? todayAgg.allExercises
-    : todayAgg.syncCount > 1 && batchFilter === 'previous'
-    ? previousExercises
     : lesson.exercises;
 
   const switchTab = (tab: AcademyTab, awardSection?: 'READ_VOCAB' | 'READ_GRAMMAR') => {
@@ -250,62 +234,109 @@ export function EnglishAcademyView({
             type="button"
             data-testid="academy-sync-btn"
             disabled={isGenerating}
-            onClick={() => onGenerateLesson(true)}
+            onClick={() => onGenerateLesson(true, 'sync')}
+            title="Refresh & replace with 5 new vocab, 5 grammar, 10 exercises (archives old data)"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-            {isGenerating ? '...' : alreadyGeneratedToday ? 'Sync' : 'Teach Me'}
+            {isGenerating ? '...' : 'Sync'}
           </button>
         </div>
       </div>
 
-      {/* Multi-Sync Batch Selector when user synced 2+ times today (e.g. 10 vocab = 5 Latest + 5 Previous) */}
-      {studyMode === 'daily' && todayAgg.syncCount > 1 && (
+      {/* Active Curriculum Summary & Collapsed Earlier Generated Data Drawer */}
+      {studyMode === 'daily' && (todayAgg.activeLessonsCount > 1 || todayAgg.previousLessons.length > 0) && (
         <div
           data-testid="academy-multisync-bar"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2 text-xs"
+          className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-2.5 text-xs space-y-2.5"
         >
-          <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-300">
-            {todayAgg.syncCount} Syncs · {todayAgg.allVocab.length} Vocab · {todayAgg.allGrammar.length} Grammar
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="academy-batch-all"
-              onClick={() => setBatchFilter('all_today')}
-              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
-                batchFilter === 'all_today'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-              }`}
-            >
-              All ({todayAgg.allVocab.length})
-            </button>
-            <button
-              type="button"
-              data-testid="academy-batch-latest"
-              onClick={() => setBatchFilter('latest')}
-              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
-                batchFilter === 'latest'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-              }`}
-            >
-              Latest ({lesson.vocab.length})
-            </button>
-            <button
-              type="button"
-              data-testid="academy-batch-previous"
-              onClick={() => setBatchFilter('previous')}
-              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
-                batchFilter === 'previous'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-              }`}
-            >
-              Previous ({previousVocab.length})
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-300">
+              Active Saved to Calendar: {activeVocab.length} Vocab · {activeGrammar.length} Grammar · {activeExercises.length} Exercises
+            </span>
+            {todayAgg.previousLessons.length > 0 && (
+              <button
+                type="button"
+                data-testid="academy-toggle-earlier-btn"
+                aria-expanded={earlierExpanded}
+                onClick={() => setEarlierExpanded((prev) => !prev)}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  Earlier Generated Data ({todayAgg.earlierVocab.length} Vocab · {todayAgg.earlierGrammar.length} Grammar)
+                </span>
+                {earlierExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
           </div>
+
+          {earlierExpanded && todayAgg.previousLessons.length > 0 && (
+            <div
+              data-testid="academy-earlier-data-panel"
+              className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 space-y-3"
+            >
+              <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                Earlier Generated Data (Replaced by Sync)
+              </p>
+              <div className="grid md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-zinc-500 dark:text-zinc-400">
+                    Earlier Vocab ({todayAgg.earlierVocab.length})
+                  </p>
+                  <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                    {todayAgg.earlierVocab.map((v, idx) => (
+                      <li key={`${v.word}-${idx}`} className="py-1.5 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                            {idx + 1}. {v.word} ({v.partOfSpeech})
+                          </span>
+                          {showBengali && (
+                            <span className="text-amber-700 dark:text-amber-400 ml-1.5">
+                              {v.bengaliMeaning}
+                            </span>
+                          )}
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {v.definition}
+                          </p>
+                        </div>
+                        <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400 font-semibold shrink-0">
+                          {v.cefrTag}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-zinc-500 dark:text-zinc-400">
+                    Earlier Grammar ({todayAgg.earlierGrammar.length})
+                  </p>
+                  <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                    {todayAgg.earlierGrammar.map((g, idx) => (
+                      <li key={`${g.ruleTitle}-${idx}`} className="py-1.5 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                            R{idx + 1}. {g.ruleTitle}
+                          </span>
+                          <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400 font-semibold shrink-0">
+                            {g.levelTag}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono-tabular text-zinc-500">
+                          {g.structureFormula}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -817,6 +848,33 @@ export function EnglishAcademyView({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Bottom of English Academy: "More" Button (Adds +5 Vocab, +5 Grammar, +10 Exercises to Active Set & Calendar) */}
+      {studyMode === 'daily' && (
+        <div
+          data-testid="academy-bottom-more-bar"
+          className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+              Want to expand today&apos;s curriculum? ({activeVocab.length} Vocab currently saved in Calendar)
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Generate 5 more vocab, 5 grammar rules &amp; 10 exercises and add them to today&apos;s active set.
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="academy-more-btn"
+            disabled={isGenerating}
+            onClick={() => onGenerateLesson(true, 'more')}
+            className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{isGenerating ? 'Generating...' : 'More (+5 Vocab)'}</span>
+          </button>
         </div>
       )}
     </div>

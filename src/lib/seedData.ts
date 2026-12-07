@@ -1615,7 +1615,8 @@ export function getSeedLessonForLevel(
   level: CefrLevel,
   dateKey: string,
   syncBatchIndex = 0,
-  avoidLeadWords: string[] = []
+  avoidLeadWords: string[] = [],
+  batchMode: 'sync' | 'more' = 'sync'
 ): DailyLesson {
   const batchIdx = resolveDistinctBatchIndex(dateKey, syncBatchIndex, avoidLeadWords);
   const vocabBatch = EXTRA_VOCAB_BATCHES[batchIdx];
@@ -1652,7 +1653,12 @@ export function getSeedLessonForLevel(
     })),
   ];
 
-  const batchLabel = syncBatchIndex > 0 ? ` · Sync #${syncBatchIndex + 1}` : '';
+  const batchLabel =
+    batchMode === 'more'
+      ? ` · +5 More Batch #${syncBatchIndex + 1}`
+      : syncBatchIndex > 0
+      ? ` · Sync #${syncBatchIndex + 1}`
+      : '';
   const levelTitleMap: Record<CefrLevel, string> = {
     B1: `Academic Foundations & Structural Control (B1 → B2)${batchLabel}`,
     B2: `Empirical Precision & Syntactic Nuance (B2 → C2)${batchLabel}`,
@@ -1662,7 +1668,7 @@ export function getSeedLessonForLevel(
 
   return {
     ...CORE_B2_C2_LESSON,
-    id: `lesson-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-${Date.now()}`,
+    id: `lesson-${dateKey}-${level}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-${Date.now()}`,
     dateKey,
     cefrLevel: level,
     title: levelTitleMap[level],
@@ -1674,6 +1680,7 @@ export function getSeedLessonForLevel(
     vocabCompleted: false,
     grammarCompleted: false,
     completedAt: null,
+    batchMode,
   };
 }
 
@@ -1689,7 +1696,8 @@ export function generateDynamicSeedEcosystem(
     research?: string[];
     books?: string[];
     customNote?: string;
-  }
+  },
+  batchMode: 'sync' | 'more' = 'sync'
 ): {
   lesson: DailyLesson;
   newsArticles: NewsArticle[];
@@ -1700,10 +1708,16 @@ export function generateDynamicSeedEcosystem(
   batchIdx: number;
 } {
   const batchIdx = resolveDistinctBatchIndex(dateKey, syncBatchIndex, avoidLeadWords);
-  const lesson = getSeedLessonForLevel(level, dateKey, syncBatchIndex, avoidLeadWords);
+  const lesson = getSeedLessonForLevel(level, dateKey, syncBatchIndex, avoidLeadWords, batchMode);
   const v = lesson.vocab;
   const g = lesson.grammar;
-  const syncTag = syncBatchIndex > 0 ? ` (Sync #${syncBatchIndex + 1})` : '';
+  const uid = Math.random().toString(36).slice(2, 7);
+  const syncTag =
+    batchMode === 'more'
+      ? ` (+More #${syncBatchIndex + 1})`
+      : syncBatchIndex > 0
+      ? ` (Sync #${syncBatchIndex + 1})`
+      : '';
 
   const primaryNewsTopic =
     domainInterests?.news?.[0] ||
@@ -1716,15 +1730,16 @@ export function generateDynamicSeedEcosystem(
     batchIdx === 0 && !domainInterests?.news
       ? INITIAL_NEWS_ARTICLES.map((a, idx) => ({
           ...a,
-          id: `news-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-${idx + 1}`,
+          id: `news-${dateKey}-${level}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-${idx + 1}-${uid}`,
           dateKey,
           cefrLevel: level,
           title: `${a.title}${syncTag}`,
           isRead: false,
+          batchMode,
         }))
       : [
           {
-            id: `news-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-1`,
+            id: `news-${dateKey}-${level}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-1-${uid}`,
             dateKey,
             cefrLevel: level,
             topic: primaryNewsTopic,
@@ -1733,6 +1748,7 @@ export function generateDynamicSeedEcosystem(
             publishedAt: `${dateKey}`,
             readTime: '2 min read',
             isRead: false,
+            batchMode,
             content: `Recent breakthroughs in ${primaryNewsTopic.toLowerCase()} demonstrate how **${v[0]?.word.toLowerCase()}** engineering protocols can transform system reliability. Researchers observed that **${v[1]?.word.toLowerCase()}** telemetry and **${v[2]?.word.toLowerCase()}** runtime boundaries prevent cascading failures before they escalate. Applying ${g[0]?.ruleTitle.toLowerCase() || 'advanced academic syntax'}, independent audits confirm that **${v[3]?.word.toLowerCase()}** complexity is best managed when teams bridge **${v[4]?.word.toLowerCase()}** subsystems into a unified verification pipeline.`,
             vocabUsed: v.slice(0, 3).map((item) => ({
               word: item.word,
@@ -1747,7 +1763,7 @@ export function generateDynamicSeedEcosystem(
             })),
           },
           {
-            id: `news-${dateKey}-${level}-b${batchIdx}-s${syncBatchIndex + 1}-2`,
+            id: `news-${dateKey}-${level}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-2-${uid}`,
             dateKey,
             cefrLevel: level,
             topic: secondaryNewsTopic,
@@ -1756,6 +1772,7 @@ export function generateDynamicSeedEcosystem(
             publishedAt: `${dateKey}`,
             readTime: '2 min read',
             isRead: false,
+            batchMode,
             content: `Across ${secondaryNewsTopic.toLowerCase()}, institutional analysts have documented a shift toward **${v[2]?.word.toLowerCase()}** decision frameworks, albeit with heightened structural scrutiny. Experts warn that ignoring **${v[4]?.word.toLowerCase()}** risk factors can **${v[0]?.word.toLowerCase()}** volatility during rapid transitions. Longitudinal datasets now **${v[1]?.word.toLowerCase()}** a durable correlation between **${v[3]?.word.toLowerCase()}** execution discipline and long-horizon compounding.`,
             vocabUsed: v.slice(2, 5).map((item) => ({
               word: item.word,
@@ -1774,25 +1791,28 @@ export function generateDynamicSeedEcosystem(
   const bookTemplate = EXTRA_BOOKS_BATCHES[batchIdx % EXTRA_BOOKS_BATCHES.length];
   const dailyBook: BookWisdomItem = {
     ...bookTemplate,
-    id: `book-${dateKey}-b${batchIdx}-s${syncBatchIndex + 1}`,
+    id: `book-${dateKey}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-${uid}`,
     dateKey,
     isRead: false,
+    batchMode,
   };
 
   const factsTemplate = EXTRA_FACTS_BATCHES[batchIdx % EXTRA_FACTS_BATCHES.length];
   const dailyFacts: DailyFact[] = factsTemplate.map((f, i) => ({
     ...f,
-    id: `fact-${dateKey}-b${batchIdx}-s${syncBatchIndex + 1}-${i + 1}`,
+    id: `fact-${dateKey}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-${i + 1}-${uid}`,
+    batchMode,
   }));
 
   const papersTemplate =
     EXTRA_RESEARCH_BATCHES[batchIdx % EXTRA_RESEARCH_BATCHES.length];
   const researchPapers: ResearchPaperItem[] = papersTemplate.map((p, i) => ({
     ...p,
-    id: `paper-${weekKey}-b${batchIdx}-s${syncBatchIndex + 1}-${i + 1}`,
+    id: `paper-${weekKey}-b${batchIdx}-${batchMode}-s${syncBatchIndex + 1}-${i + 1}-${uid}`,
     topic: domainInterests?.research?.[i] || p.topic,
     weekKey,
     isRead: false,
+    batchMode,
   }));
 
   return {
@@ -1805,5 +1825,6 @@ export function generateDynamicSeedEcosystem(
     batchIdx,
   };
 }
+
 
 

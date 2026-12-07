@@ -68,6 +68,7 @@ export interface DailyLesson {
   grammarCompleted?: boolean;
   completedAt: string | null;
   source: 'ai' | 'curated';
+  batchMode?: 'sync' | 'more'; // 'sync' replaces old active set; 'more' adds +5 to active set & calendar
 }
 
 export interface NewsArticle {
@@ -81,6 +82,7 @@ export interface NewsArticle {
   readTime: string;
   content: string;
   isRead?: boolean;
+  batchMode?: 'sync' | 'more';
   vocabUsed: {
     word: string;
     cefrTag: string;
@@ -120,6 +122,7 @@ export interface ResearchPaperItem {
     bengali: string;
   }[];
   isRead: boolean;
+  batchMode?: 'sync' | 'more';
 }
 
 export interface BookWisdomItem {
@@ -137,6 +140,7 @@ export interface BookWisdomItem {
   }[];
   survivalAndMoneyPrinciple: string;
   isRead?: boolean;
+  batchMode?: 'sync' | 'more';
 }
 
 export interface DailyFact {
@@ -144,6 +148,7 @@ export interface DailyFact {
   category: 'Survival & Resilience' | 'Wealth & Leverage' | 'Science & Cognition';
   title: string;
   fact: string;
+  batchMode?: 'sync' | 'more';
 }
 
 export interface SavedItem {
@@ -360,21 +365,32 @@ export function buildMonthCalendarGrid(
 export interface AggregatedDayCurriculum {
   dateKey: string;
   syncCount: number;
+  activeLessonsCount: number;
   latestLesson: DailyLesson | null;
+  activeLessons: DailyLesson[];
   previousLessons: DailyLesson[];
-  allVocab: VocabItem[];
-  allGrammar: GrammarRule[];
+  allVocab: VocabItem[]; // Active saved vocab for the day (5 after Sync, 10 after More)
+  allGrammar: GrammarRule[]; // Active saved grammar for the day (5 after Sync, 10 after More)
   allPhrases: AcademicPhrase[];
-  allExercises: ExerciseItem[];
+  allExercises: ExerciseItem[]; // Active saved exercises for the day (10 after Sync, 20 after More)
+  earlierVocab: VocabItem[]; // Earlier generated vocab replaced by Sync (shown in collapsed option)
+  earlierGrammar: GrammarRule[]; // Earlier generated grammar replaced by Sync
+  earlierExercises: ExerciseItem[]; // Earlier generated exercises replaced by Sync
   totalScoreCorrect: number | null;
   totalScoreQuestions: number;
   accuracyPercent: number;
 }
 
 /**
- * Aggregates all synced lessons for a single dateKey.
- * If a user syncs 2 times in a day, `syncCount` is 2, `latestLesson` is the newest 5-vocab batch,
- * `previousLessons` holds the older batch(es) from earlier that day, and `allVocab` has all 10 vocab saved for that day.
+ * Separates a day's lessons into:
+ * 1. `activeLessons`: The current active batch + any `+5 More` additive batches generated since the latest `Sync` refresh.
+ *    - When the user presses **Sync**, a new batch with `batchMode: 'sync'` is prepended at index 0.
+ *      `activeLessons` resets to just `[dayLessons[0]]` (5 vocab, 5 grammar, 10 exercises saved to Calendar),
+ *      and all older batches for that day move to `previousLessons` (accessible via the collapsed "Earlier Generated Data" option).
+ *    - When the user presses **More**, a new batch with `batchMode: 'more'` is prepended at index 0.
+ *      `activeLessons` includes the new `'more'` batch PLUS the existing active batch(es) up to and including the most recent `'sync'` batch,
+ *      so active & Calendar now save 10 total vocab, 10 grammar, and 20 exercises!
+ * 2. `previousLessons`: Any earlier generated batches from before the most recent `Sync` replacement.
  */
 export function aggregateLessonsForDate(
   lessons: DailyLesson[],
@@ -386,22 +402,44 @@ export function aggregateLessonsForDate(
     return {
       dateKey,
       syncCount: 0,
+      activeLessonsCount: 0,
       latestLesson: null,
+      activeLessons: [],
       previousLessons: [],
       allVocab: [],
       allGrammar: [],
       allPhrases: [],
       allExercises: [],
+      earlierVocab: [],
+      earlierGrammar: [],
+      earlierExercises: [],
       totalScoreCorrect: null,
       totalScoreQuestions: 10,
       accuracyPercent: 0,
     };
   }
 
+  // dayLessons is ordered newest-first (index 0 is most recent).
+  // Collect all contiguous 'more' lessons from index 0 until the first 'sync' (or legacy undefined) lesson, and include that 'sync' lesson.
+  const activeLessons: DailyLesson[] = [];
+  let cutoffIndex = 0;
+  for (let i = 0; i < dayLessons.length; i++) {
+    const item = dayLessons[i];
+    activeLessons.push(item);
+    cutoffIndex = i;
+    if (item.batchMode !== 'more') {
+      // We hit the base 'sync' batch for the current active session; everything after index `i` is earlier replaced data
+      break;
+    }
+  }
+
+  const previousLessons = dayLessons.slice(cutoffIndex + 1);
   const latestLesson =
-    (preferredLevel ? dayLessons.find((l) => l.cefrLevel === preferredLevel) : null) ||
-    dayLessons[0];
-  const previousLessons = dayLessons.filter((l) => l.id !== latestLesson.id);
+    (preferredLevel ? activeLessons.find((l) => l.cefrLevel === preferredLevel) : null) ||
+    activeLessons[0];
+
+  // Reverse activeLessons when building allVocab so initial 5 come first (#1-#5) and '+5 More' come as #6-#10
+  const orderedActive = [...activeLessons].reverse();
 
   const allVocab: VocabItem[] = [];
   const seenVocab = new Set<string>();
@@ -414,7 +452,7 @@ export function aggregateLessonsForDate(
   let scoreCorrectSum = 0;
   let scoreTotalSum = 0;
 
-  dayLessons.forEach((lesson) => {
+  orderedActive.forEach((lesson) => {
     lesson.vocab.forEach((v) => {
       const key = `${lesson.id}_${v.word.toLowerCase()}`;
       if (!seenVocab.has(key)) {
@@ -446,6 +484,20 @@ export function aggregateLessonsForDate(
     }
   });
 
+  const earlierVocab: VocabItem[] = [];
+  const earlierGrammar: GrammarRule[] = [];
+  const earlierExercises: ExerciseItem[] = [];
+  previousLessons.forEach((lesson) => {
+    lesson.vocab.forEach((v) => earlierVocab.push(v));
+    lesson.grammar.forEach((g) => earlierGrammar.push(g));
+    lesson.exercises.forEach((ex) =>
+      earlierExercises.push({
+        ...ex,
+        id: earlierExercises.length + 1,
+      })
+    );
+  });
+
   const totalScoreCorrect = scoredCount > 0 ? scoreCorrectSum : null;
   const totalScoreQuestions = scoredCount > 0 ? scoreTotalSum : allExercises.length || 10;
   const accuracyPercent =
@@ -456,16 +508,88 @@ export function aggregateLessonsForDate(
   return {
     dateKey,
     syncCount: dayLessons.length,
+    activeLessonsCount: activeLessons.length,
     latestLesson,
+    activeLessons,
     previousLessons,
     allVocab,
     allGrammar,
     allPhrases,
     allExercises,
+    earlierVocab,
+    earlierGrammar,
+    earlierExercises,
     totalScoreCorrect,
     totalScoreQuestions,
     accuracyPercent,
   };
+}
+
+/**
+ * Applies/imports the current active Academy vocabulary & grammar rules directly into a list of NewsArticles
+ * (used by the News "Sync Vocab" button and "Search Updated News" feature).
+ */
+export function applyCurrentVocabToNewsArticles(
+  articles: NewsArticle[],
+  vocabPool: VocabItem[],
+  grammarPool: GrammarRule[],
+  searchTopic?: string
+): NewsArticle[] {
+  const safeVocab = vocabPool.length > 0 ? vocabPool : [];
+  const safeGrammar = grammarPool.length > 0 ? grammarPool : [];
+  if (safeVocab.length === 0) return articles;
+
+  return articles.map((article, idx) => {
+    // Pick 3-4 words from the active vocab pool for this article (rotating through all 5 or 10 active words)
+    const count = Math.min(safeVocab.length, 4);
+    const pickedVocab: VocabItem[] = [];
+    for (let k = 0; k < count; k++) {
+      pickedVocab.push(safeVocab[(idx * 2 + k) % safeVocab.length]);
+    }
+    const pickedGrammar: GrammarRule[] =
+      safeGrammar.length > 0
+        ? [
+            safeGrammar[idx % safeGrammar.length],
+            safeGrammar[(idx + 1) % safeGrammar.length],
+          ].filter((g, i, arr) => arr.findIndex((x) => x.ruleTitle === g.ruleTitle) === i)
+        : [];
+
+    const w0 = pickedVocab[0]?.word || 'Pragmatic';
+    const w1 = pickedVocab[1]?.word || w0;
+    const w2 = pickedVocab[2]?.word || w1;
+    const w3 = pickedVocab[3]?.word || w2;
+    const topicLabel = searchTopic?.trim() || article.topic;
+
+    const syncedSynthesisSentence = `Applying your active Academy vocabulary, analysts emphasize that a **${w0.toLowerCase()}** framework — reinforced by **${w1.toLowerCase()}** verification and **${w2.toLowerCase()}** risk controls — remains essential to navigate **${w3.toLowerCase()}** developments in ${topicLabel}.`;
+
+    const baseContentWithoutOldSync = article.content.split(' Applying your active Academy vocabulary,')[0];
+    const updatedContent = `${baseContentWithoutOldSync} ${syncedSynthesisSentence}`;
+    const trimmedSearch = searchTopic?.trim();
+
+    return {
+      ...article,
+      topic: trimmedSearch ? trimmedSearch : article.topic,
+      title:
+        trimmedSearch && !article.title.toLowerCase().includes(trimmedSearch.toLowerCase())
+          ? `${trimmedSearch}: ${article.title}`
+          : article.title,
+      content: updatedContent,
+      vocabUsed: pickedVocab.map((v) => ({
+        word: v.word,
+        cefrTag: v.cefrTag,
+        bengaliMeaning: v.bengaliMeaning,
+        contextNote: `Imported from active Academy Vocab: ${v.definition}`,
+      })),
+      grammarUsed:
+        pickedGrammar.length > 0
+          ? pickedGrammar.map((g) => ({
+              ruleTitle: g.ruleTitle,
+              levelTag: g.levelTag,
+              sentenceUsed: g.examples[0] || g.commonMistake.correct,
+            }))
+          : article.grammarUsed,
+    };
+  });
 }
 
 export interface PastWeekDayItem {

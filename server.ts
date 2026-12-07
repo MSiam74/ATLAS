@@ -23,6 +23,8 @@ import {
   getCurrentWeekKey,
   awardTaskPoints,
   organizeWeeklyResearchPapers,
+  aggregateLessonsForDate,
+  applyCurrentVocabToNewsArticles,
   type CefrLevel,
   type DailyLesson,
   type NewsArticle,
@@ -35,6 +37,8 @@ import {
   type PointEvent,
   type PointTaskType,
   type DomainInterests,
+  type VocabItem,
+  type GrammarRule,
 } from './src/lib/atlasEngine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -401,14 +405,18 @@ async function startServer() {
     const {
       cefrLevel = store.profile.cefrLevel,
       forceRegenerate = false,
+      batchMode = 'sync',
       currentDisplayedWord,
+      avoidLeadWords: clientAvoidWords,
       domainInterests: incomingInterests,
       dateKey: clientDateKey,
       dailyRefreshHour: clientRefreshHour,
     } = req.body as {
       cefrLevel?: CefrLevel;
       forceRegenerate?: boolean;
+      batchMode?: 'sync' | 'more';
       currentDisplayedWord?: string;
+      avoidLeadWords?: string[];
       domainInterests?: DomainInterests;
       dateKey?: string;
       dailyRefreshHour?: number;
@@ -458,7 +466,7 @@ async function startServer() {
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Synced ${cefrLevel} (${existingLessonsTodayForLevel.length * 5} vocab saved today). Enable Manual in Settings to generate another batch.`,
+        notice: `Synced ${cefrLevel}. Enable Manual in Settings to generate another batch.`,
       });
     }
 
@@ -467,8 +475,9 @@ async function startServer() {
     const avoidLeadWords = Array.from(
       new Set(
         [
+          ...(Array.isArray(clientAvoidWords) ? clientAvoidWords : []),
           currentDisplayedWord,
-          ...store.lessons.slice(0, 3).map((l) => l.vocab?.[0]?.word),
+          ...store.lessons.slice(0, 4).flatMap((l) => l.vocab.map((v) => v.word)),
         ].filter((w): w is string => Boolean(w))
       )
     );
@@ -484,22 +493,23 @@ async function startServer() {
         weekKey,
         syncBatchIndex,
         avoidLeadWords,
-        di
+        di,
+        batchMode
       );
 
-      // 1. Prepend new lesson so old generated lessons for today remain saved as previous (2 syncs = 10 vocab)
+      // 1. Prepend new lesson with batchMode ('sync' replaces active and pushes old to earlier; 'more' adds +5 to active)
       store.lessons.unshift(bundle.lesson);
 
-      // 2. Prepend new news articles and keep earlier synced news as previous
-      if (totalLessonsToday > 0) {
-        store.newsArticles = [...bundle.newsArticles, ...store.newsArticles].slice(0, 15);
+      // 2. Update news articles
+      if (batchMode === 'more') {
+        store.newsArticles = [...store.newsArticles, ...bundle.newsArticles].slice(0, 15);
       } else {
         store.newsArticles = bundle.newsArticles;
       }
       store.oneLineBriefs = bundle.oneLineBriefs;
 
       // 3. Set new daily book and push old daily book to previousBooks if syncing again
-      if (totalLessonsToday > 0 && store.dailyBook) {
+      if (totalLessonsToday > 0 && store.dailyBook && batchMode === 'sync') {
         store.previousBooks = [
           store.dailyBook,
           ...(store.previousBooks || []).filter((b) => b.bookTitle !== store.dailyBook.bookTitle),
@@ -507,9 +517,9 @@ async function startServer() {
       }
       store.dailyBook = bundle.dailyBook;
 
-      // 4. Prepend new daily facts and keep previous facts
-      if (totalLessonsToday > 0) {
-        store.dailyFacts = [...bundle.dailyFacts, ...(store.dailyFacts || [])].slice(0, 15);
+      // 4. Update daily facts
+      if (batchMode === 'more') {
+        store.dailyFacts = [...(store.dailyFacts || []), ...bundle.dailyFacts].slice(0, 15);
       } else {
         store.dailyFacts = bundle.dailyFacts;
       }
@@ -532,9 +542,7 @@ async function startServer() {
       store.profile.generatedCycles[cycleKey] = new Date().toISOString();
       saveStore(store);
 
-      const dayVocabCount = store.lessons
-        .filter((l) => l.dateKey === dateKey)
-        .reduce((acc, l) => acc + l.vocab.length, 0);
+      const dayAgg = aggregateLessonsForDate(store.lessons, dateKey, cefrLevel);
 
       return {
         alreadyGeneratedToday: false,
@@ -552,7 +560,10 @@ async function startServer() {
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Synced ${cefrLevel} (Sync #${totalLessonsToday + 1} · ${dayVocabCount} vocab saved for ${dateKey}).`,
+        notice:
+          batchMode === 'more'
+            ? `Added +5 More ${cefrLevel} Vocab (${dayAgg.allVocab.length} active vocab saved in Calendar).`
+            : `Synced 5 new ${cefrLevel} Vocab (${dayAgg.allVocab.length} active vocab · ${dayAgg.earlierVocab.length} in collapsed Earlier Data).`,
       };
     };
 
@@ -850,12 +861,13 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         weekKey,
         syncBatchIndex,
         avoidLeadWords,
-        di
+        di,
+        batchMode
       );
 
-      // 1. Save Permanent Lesson batch for (dateKey, cefrLevel) — prepend so previous syncs today are preserved (2 syncs = 10 vocab)
+      // 1. Save Permanent Lesson batch for (dateKey, cefrLevel) with batchMode
       const newLesson: DailyLesson = {
-        id: `lesson-${dateKey}-${cefrLevel}-sync-${syncBatchIndex + 1}-${Date.now()}`,
+        id: `lesson-${dateKey}-${cefrLevel}-${batchMode}-${syncBatchIndex + 1}-${Date.now()}`,
         dateKey,
         cefrLevel,
         title: parsed.lesson?.title || seedBundle.lesson.title,
@@ -878,27 +890,29 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         grammarCompleted: false,
         completedAt: null,
         source: 'ai',
+        batchMode,
       };
 
       store.lessons.unshift(newLesson);
 
-      // 2. Save Today's News (prepend new sync batch and retain earlier syncs from today)
+      // 2. Save Today's News
       if (Array.isArray(parsed.newsArticles) && parsed.newsArticles.length > 0) {
         const incomingNews = parsed.newsArticles.map((a: any, i: number) => ({
           ...a,
-          id: `news-${dateKey}-sync-${syncBatchIndex + 1}-${i + 1}`,
+          id: `news-${dateKey}-${batchMode}-${syncBatchIndex + 1}-${i + 1}`,
           dateKey,
           cefrLevel,
           isRead: false,
+          batchMode,
         }));
         store.newsArticles =
-          syncBatchIndex > 0
-            ? [...incomingNews, ...store.newsArticles].slice(0, 15)
+          batchMode === 'more'
+            ? [...store.newsArticles, ...incomingNews].slice(0, 15)
             : incomingNews;
       } else {
         store.newsArticles =
-          syncBatchIndex > 0
-            ? [...seedBundle.newsArticles, ...store.newsArticles].slice(0, 15)
+          batchMode === 'more'
+            ? [...store.newsArticles, ...seedBundle.newsArticles].slice(0, 15)
             : seedBundle.newsArticles;
       }
       if (Array.isArray(parsed.oneLineBriefs) && parsed.oneLineBriefs.length > 0) {
@@ -906,7 +920,7 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
       }
 
       // 3. Save Today's Book Knowledge (move old book to previousBooks on repeat sync)
-      if (syncBatchIndex > 0 && store.dailyBook) {
+      if (syncBatchIndex > 0 && store.dailyBook && batchMode === 'sync') {
         store.previousBooks = [
           store.dailyBook,
           ...(store.previousBooks || []).filter((b) => b.bookTitle !== store.dailyBook.bookTitle),
@@ -914,7 +928,7 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
       }
       if (parsed.dailyBook) {
         store.dailyBook = {
-          id: `book-${dateKey}-sync-${syncBatchIndex + 1}`,
+          id: `book-${dateKey}-${batchMode}-${syncBatchIndex + 1}`,
           dateKey,
           bookTitle: parsed.dailyBook.bookTitle,
           bookAuthor: parsed.dailyBook.bookAuthor,
@@ -925,20 +939,21 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
           mentalModels: parsed.dailyBook.mentalModels || [],
           survivalAndMoneyPrinciple: parsed.dailyBook.survivalAndMoneyPrinciple,
           isRead: false,
+          batchMode,
         };
       } else {
         store.dailyBook = seedBundle.dailyBook;
       }
 
-      // 4. Prepend new daily facts and keep previous facts
-      if (syncBatchIndex > 0) {
-        store.dailyFacts = [...seedBundle.dailyFacts, ...(store.dailyFacts || [])].slice(0, 15);
+      // 4. Update daily facts
+      if (batchMode === 'more') {
+        store.dailyFacts = [...(store.dailyFacts || []), ...seedBundle.dailyFacts].slice(0, 15);
       } else {
         store.dailyFacts = seedBundle.dailyFacts;
       }
 
       // 5. Refresh Weekly 2 Research Papers (archive old 2 into previousResearchPapers)
-      if (syncBatchIndex > 0) {
+      if (syncBatchIndex > 0 && batchMode === 'sync') {
         const archived = [...store.currentWeekPapers, ...store.previousResearchPapers];
         const uniqueArchive = Array.from(
           new Map(archived.map((item) => [item.title, item])).values()
@@ -955,9 +970,7 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
       store.profile.generatedCycles[cycleKey] = new Date().toISOString();
       saveStore(store);
 
-      const dayVocabCount = store.lessons
-        .filter((l) => l.dateKey === dateKey)
-        .reduce((acc, l) => acc + l.vocab.length, 0);
+      const dayAgg = aggregateLessonsForDate(store.lessons, dateKey, cefrLevel);
 
       return res.json({
         alreadyGeneratedToday: false,
@@ -975,7 +988,10 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
         previousResearchPapers: store.previousResearchPapers,
         profile: store.profile,
         storageStats: getStorageStats(store),
-        notice: `Synced ${cefrLevel} via Gemini AI (Sync #${syncBatchIndex + 1} · ${dayVocabCount} vocab saved for ${dateKey}).`,
+        notice:
+          batchMode === 'more'
+            ? `Added +5 More ${cefrLevel} Vocab (${dayAgg.allVocab.length} active vocab saved in Calendar).`
+            : `Synced 5 new ${cefrLevel} Vocab (${dayAgg.allVocab.length} active vocab · ${dayAgg.earlierVocab.length} in collapsed Earlier Data).`,
       });
     } catch (_error: any) {
       return res.json(applyLocalSeedSync());
@@ -1108,33 +1124,128 @@ Generate TODAY'S COMPLETE DAILY ECOSYSTEM in one structured JSON response:
     });
   });
 
-  // 7. Weekly Research Rotation (Rotate Current 2 Papers to Previous Research Tab & Fetch 2 New Papers)
+  // 6b. Sync Current Academy Vocabulary onto News Articles
+  app.post('/api/news/sync-vocab', (req, res) => {
+    store = enforceCycleAndMemoryEfficiency(store);
+    const { vocab, grammar } = req.body as {
+      vocab?: VocabItem[];
+      grammar?: GrammarRule[];
+    };
+    const dayAgg = aggregateLessonsForDate(
+      store.lessons,
+      store.activeCycleDateKey,
+      store.profile.cefrLevel
+    );
+    const activeVocab =
+      Array.isArray(vocab) && vocab.length > 0 ? vocab : dayAgg.allVocab;
+    const activeGrammar =
+      Array.isArray(grammar) && grammar.length > 0 ? grammar : dayAgg.allGrammar;
+
+    store.newsArticles = applyCurrentVocabToNewsArticles(
+      store.newsArticles,
+      activeVocab,
+      activeGrammar
+    );
+    saveStore(store);
+    res.json({
+      newsArticles: store.newsArticles,
+      storageStats: getStorageStats(store),
+    });
+  });
+
+  // 6c. Search Updated News on a Topic and Weave in Current Academy Vocabulary
+  app.post('/api/news/search', async (req, res) => {
+    store = enforceCycleAndMemoryEfficiency(store);
+    const {
+      query = 'Global Technology & Economy',
+      vocab,
+      grammar,
+      cefrLevel = store.profile.cefrLevel,
+      dateKey = store.activeCycleDateKey,
+    } = req.body as {
+      query?: string;
+      vocab?: VocabItem[];
+      grammar?: GrammarRule[];
+      cefrLevel?: CefrLevel;
+      dateKey?: string;
+    };
+
+    const dayAgg = aggregateLessonsForDate(store.lessons, dateKey, cefrLevel);
+    const activeVocab =
+      Array.isArray(vocab) && vocab.length > 0 ? vocab : dayAgg.allVocab;
+    const activeGrammar =
+      Array.isArray(grammar) && grammar.length > 0 ? grammar : dayAgg.allGrammar;
+
+    store.syncCounter = (store.syncCounter || 0) + 1;
+    const baseBundle = generateDynamicSeedEcosystem(
+      cefrLevel,
+      dateKey,
+      store.activeWeekKey,
+      store.syncCounter,
+      [],
+      {
+        ...(store.profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests),
+        news: [query, `${query} · Market & Policy`, `${query} · Frontier`],
+      },
+      'sync'
+    );
+    const searchedArticles = applyCurrentVocabToNewsArticles(
+      baseBundle.newsArticles,
+      activeVocab,
+      activeGrammar,
+      query
+    );
+    store.newsArticles = searchedArticles;
+    saveStore(store);
+
+    res.json({
+      newsArticles: store.newsArticles,
+      storageStats: getStorageStats(store),
+    });
+  });
+
+  // 7. Weekly Research Rotation (Sync replaces 2 active & moves old to previousResearchPapers; More adds +2 to active)
   app.post('/api/research/rotate-week', async (req, res) => {
     store = enforceCycleAndMemoryEfficiency(store);
-    const { queryTopic } = req.body as { queryTopic?: string };
+    const { queryTopic, batchMode = 'sync' } = req.body as {
+      queryTopic?: string;
+      batchMode?: 'sync' | 'more';
+    };
     const topics = queryTopic
       ? [queryTopic, ...(store.profile.domainInterests?.research || [])]
       : store.profile.domainInterests?.research || ['AI agent sandbox safety', 'mathematics'];
-
-    // Move existing currentWeekPapers into previousResearchPapers
-    const archived = [...store.currentWeekPapers, ...store.previousResearchPapers];
-    const uniqueArchive = Array.from(
-      new Map(archived.map((item) => [item.title, item])).values()
-    ).slice(0, 30);
 
     const fetched = await fetchTwoArxivPapersForTopics(topics, store.activeWeekKey);
     const fallbackPapers = generateDynamicSeedEcosystem(
       store.profile.cefrLevel,
       store.activeCycleDateKey,
       store.activeWeekKey,
-      store.previousResearchPapers.length + 1
+      store.previousResearchPapers.length + store.currentWeekPapers.length + 1,
+      [],
+      store.profile.domainInterests,
+      batchMode
     ).researchPapers;
 
-    const incoming = fetched.length >= 2 ? fetched.slice(0, 2) : fallbackPapers.slice(0, 2);
-    store.currentWeekPapers = incoming;
-    store.previousResearchPapers = uniqueArchive.filter(
-      (p) => !store.currentWeekPapers.some((c) => c.title === p.title)
+    const incoming = (fetched.length >= 2 ? fetched.slice(0, 2) : fallbackPapers.slice(0, 2)).map(
+      (p, i) => ({
+        ...p,
+        id: `${p.id}-${batchMode}-${Date.now()}-${i}`,
+        batchMode,
+      })
     );
+
+    if (batchMode === 'more') {
+      store.currentWeekPapers = [...store.currentWeekPapers, ...incoming];
+    } else {
+      const archived = [...store.currentWeekPapers, ...store.previousResearchPapers];
+      const uniqueArchive = Array.from(
+        new Map(archived.map((item) => [item.title, item])).values()
+      ).slice(0, 30);
+      store.currentWeekPapers = incoming;
+      store.previousResearchPapers = uniqueArchive.filter(
+        (p) => !store.currentWeekPapers.some((c) => c.title === p.title)
+      );
+    }
     saveStore(store);
 
     res.json({

@@ -36,6 +36,8 @@ import {
   getStudyCycleDateKey,
   getCurrentWeekKey,
   awardTaskPoints,
+  aggregateLessonsForDate,
+  applyCurrentVocabToNewsArticles,
   type CefrLevel,
   type DailyLesson,
   type NewsArticle,
@@ -69,8 +71,8 @@ const LOCAL_STORAGE_KEY = 'atlas_local_state_v1';
 
 export type NavSection =
   | 'dashboard'
-  | 'calendar'
   | 'academy'
+  | 'calendar'
   | 'news'
   | 'research'
   | 'books'
@@ -85,8 +87,8 @@ const SIDEBAR_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
   { id: 'academy', label: 'English Academy', icon: GraduationCap },
+  { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
   { id: 'news', label: 'News', icon: Newspaper },
   { id: 'research', label: 'Research', icon: FlaskConical },
   { id: 'books', label: 'Books', icon: BookOpen },
@@ -101,12 +103,15 @@ interface LocalPersistedState {
   profile: UserProfile;
   lessons: DailyLesson[];
   newsArticles: NewsArticle[];
+  earlierNewsArticles?: NewsArticle[];
   oneLineBriefs: OneLineBrief[];
   currentWeekPapers: ResearchPaperItem[];
   previousResearchPapers: ResearchPaperItem[];
   dailyBook: BookWisdomItem;
+  extraActiveBooks?: BookWisdomItem[];
   previousBooks?: BookWisdomItem[];
   dailyFacts: DailyFact[];
+  earlierDailyFacts?: DailyFact[];
   savedItems: SavedItem[];
   pointsLedger: PointEvent[];
 }
@@ -138,6 +143,9 @@ function loadInitialLocalStorageState(): LocalPersistedState {
               Array.isArray(parsed.newsArticles) && parsed.newsArticles.length > 0
                 ? parsed.newsArticles
                 : INITIAL_NEWS_ARTICLES,
+            earlierNewsArticles: Array.isArray(parsed.earlierNewsArticles)
+              ? parsed.earlierNewsArticles
+              : [],
             oneLineBriefs:
               Array.isArray(parsed.oneLineBriefs) && parsed.oneLineBriefs.length > 0
                 ? parsed.oneLineBriefs
@@ -151,11 +159,17 @@ function loadInitialLocalStorageState(): LocalPersistedState {
               ? parsed.previousResearchPapers
               : [],
             dailyBook: parsed.dailyBook || INITIAL_DAILY_BOOK,
+            extraActiveBooks: Array.isArray(parsed.extraActiveBooks)
+              ? parsed.extraActiveBooks
+              : [],
             previousBooks: Array.isArray(parsed.previousBooks) ? parsed.previousBooks : [],
             dailyFacts:
               Array.isArray(parsed.dailyFacts) && parsed.dailyFacts.length > 0
                 ? parsed.dailyFacts
                 : INITIAL_DAILY_FACTS,
+            earlierDailyFacts: Array.isArray(parsed.earlierDailyFacts)
+              ? parsed.earlierDailyFacts
+              : [],
             savedItems: Array.isArray(parsed.savedItems) ? parsed.savedItems : [],
             pointsLedger: Array.isArray(parsed.pointsLedger) ? parsed.pointsLedger : [],
           };
@@ -170,12 +184,15 @@ function loadInitialLocalStorageState(): LocalPersistedState {
     profile: DEFAULT_USER_PROFILE,
     lessons: HISTORICAL_LESSONS,
     newsArticles: INITIAL_NEWS_ARTICLES,
+    earlierNewsArticles: [],
     oneLineBriefs: INITIAL_ONE_LINE_BRIEFS,
     currentWeekPapers: INITIAL_CURRENT_WEEK_PAPERS,
     previousResearchPapers: INITIAL_PREVIOUS_PAPERS,
     dailyBook: INITIAL_DAILY_BOOK,
+    extraActiveBooks: [],
     previousBooks: [],
     dailyFacts: INITIAL_DAILY_FACTS,
+    earlierDailyFacts: [],
     savedItems: INITIAL_SAVED_ITEMS,
     pointsLedger: INITIAL_POINTS_LEDGER,
   };
@@ -197,6 +214,9 @@ export default function App() {
   );
   const [lessons, setLessons] = useState<DailyLesson[]>(initialLocal.lessons);
   const [newsArticles, setNewsArticles] = useState<NewsArticle[]>(initialLocal.newsArticles);
+  const [earlierNewsArticles, setEarlierNewsArticles] = useState<NewsArticle[]>(
+    initialLocal.earlierNewsArticles || []
+  );
   const [oneLineBriefs, setOneLineBriefs] = useState<OneLineBrief[]>(initialLocal.oneLineBriefs);
   const [currentWeekPapers, setCurrentWeekPapers] = useState<ResearchPaperItem[]>(
     initialLocal.currentWeekPapers
@@ -205,16 +225,23 @@ export default function App() {
     initialLocal.previousResearchPapers
   );
   const [dailyBook, setDailyBook] = useState<BookWisdomItem>(initialLocal.dailyBook);
+  const [extraActiveBooks, setExtraActiveBooks] = useState<BookWisdomItem[]>(
+    initialLocal.extraActiveBooks || []
+  );
   const [previousBooks, setPreviousBooks] = useState<BookWisdomItem[]>(
     initialLocal.previousBooks || []
   );
   const [dailyFacts, setDailyFacts] = useState<DailyFact[]>(initialLocal.dailyFacts);
+  const [earlierDailyFacts, setEarlierDailyFacts] = useState<DailyFact[]>(
+    initialLocal.earlierDailyFacts || []
+  );
   const [savedItems, setSavedItems] = useState<SavedItem[]>(initialLocal.savedItems);
   const [pointsLedger, setPointsLedger] = useState<PointEvent[]>(initialLocal.pointsLedger);
   const [storageStats, setStorageStats] = useState<StorageStatsInfo | null>(null);
 
   // Async flags & notification banner
   const [isGeneratingDailyCycle, setIsGeneratingDailyCycle] = useState<boolean>(false);
+  const [isSyncingNews, setIsSyncingNews] = useState<boolean>(false);
   const [isRotatingResearch, setIsRotatingResearch] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [activeReminderBanner, setActiveReminderBanner] = useState<{
@@ -267,12 +294,15 @@ export default function App() {
         profile,
         lessons,
         newsArticles,
+        earlierNewsArticles,
         oneLineBriefs,
         currentWeekPapers,
         previousResearchPapers,
         dailyBook,
+        extraActiveBooks,
         previousBooks,
         dailyFacts,
+        earlierDailyFacts,
         savedItems,
         pointsLedger,
       };
@@ -295,12 +325,15 @@ export default function App() {
     profile,
     lessons,
     newsArticles,
+    earlierNewsArticles,
     oneLineBriefs,
     currentWeekPapers,
     previousResearchPapers,
     dailyBook,
+    extraActiveBooks,
     previousBooks,
     dailyFacts,
+    earlierDailyFacts,
     savedItems,
     pointsLedger,
     todayCycleKey,
@@ -318,6 +351,8 @@ export default function App() {
         if (Array.isArray(data.lessons)) setLessons(data.lessons);
         if (Array.isArray(data.newsArticles) && data.newsArticles.length > 0)
           setNewsArticles(data.newsArticles);
+        if (Array.isArray(data.earlierNewsArticles))
+          setEarlierNewsArticles(data.earlierNewsArticles);
         if (Array.isArray(data.oneLineBriefs) && data.oneLineBriefs.length > 0)
           setOneLineBriefs(data.oneLineBriefs);
         if (Array.isArray(data.currentWeekPapers) && data.currentWeekPapers.length > 0)
@@ -325,9 +360,13 @@ export default function App() {
         if (Array.isArray(data.previousResearchPapers))
           setPreviousResearchPapers(data.previousResearchPapers);
         if (data.dailyBook) setDailyBook(data.dailyBook);
+        if (Array.isArray(data.extraActiveBooks))
+          setExtraActiveBooks(data.extraActiveBooks);
         if (Array.isArray(data.previousBooks)) setPreviousBooks(data.previousBooks);
         if (Array.isArray(data.dailyFacts) && data.dailyFacts.length > 0)
           setDailyFacts(data.dailyFacts);
+        if (Array.isArray(data.earlierDailyFacts))
+          setEarlierDailyFacts(data.earlierDailyFacts);
         if (Array.isArray(data.savedItems)) setSavedItems(data.savedItems);
         if (Array.isArray(data.pointsLedger)) setPointsLedger(data.pointsLedger);
       } catch {
@@ -471,14 +510,26 @@ export default function App() {
     setPendingCefrLevel(newLevel);
   };
 
-  // Master Daily Generation & Apply Sync ("Teach Me" / "Apply" / Automatic 4:00 AM Rollover)
-  // Pulls all data and applies it; brings new data even for the same level,
-  // sets old generated data as previous, and accumulates (e.g. 2 syncs in a day = 10 vocab saved for that day).
+  // Active Academy aggregation for today (used to pass active 5 or 10 vocab/grammar to News)
+  const todayAcademyAgg = useMemo(() => {
+    const hasCurrentInList = lessons.some(
+      (l) => l.dateKey === currentLesson.dateKey && l.cefrLevel === currentLesson.cefrLevel
+    );
+    const pool = hasCurrentInList ? lessons : [currentLesson, ...lessons];
+    return aggregateLessonsForDate(pool, currentLesson.dateKey, profile.cefrLevel);
+  }, [lessons, currentLesson, profile.cefrLevel]);
+
+  // Master Daily Generation & Apply Sync ("Teach Me" / "Sync" / "More (+5 Vocab)" / Automatic 4:00 AM Rollover)
+  // - When batchMode === 'sync': refreshes 5 new vocab, 5 grammar, 10 exercises replacing the old active ones,
+  //   saves the 5 active items in the Calendar, and places earlier generated data into the collapsed "Earlier Generated Data" drawer.
+  // - When batchMode === 'more': generates 5 MORE vocab, 5 grammar, 10 exercises and ADDS them to the active batch
+  //   so English Academy and Calendar now save 10 total active vocab (or 15, etc.).
   const handleTeachMeDailyCycle = async (
     forceRegenerate = true,
     targetLevelOverride?: CefrLevel,
     domainInterestsOverride?: DomainInterests,
-    stayOnCurrentTab = false
+    stayOnCurrentTab = false,
+    batchMode: 'sync' | 'more' = 'sync'
   ) => {
     const targetLevel: CefrLevel = targetLevelOverride || pendingCefrLevel || profile.cefrLevel;
     const activeInterests: DomainInterests =
@@ -499,7 +550,8 @@ export default function App() {
       new Set(
         [
           displayedWord,
-          ...lessons.slice(0, 3).map((l) => l.vocab?.[0]?.word),
+          ...currentLesson.vocab.map((v) => v.word),
+          ...lessons.slice(0, 4).flatMap((l) => l.vocab.map((v) => v.word)),
         ].filter((w): w is string => Boolean(w))
       )
     );
@@ -512,7 +564,9 @@ export default function App() {
         body: JSON.stringify({
           cefrLevel: targetLevel,
           forceRegenerate: shouldForce,
+          batchMode,
           currentDisplayedWord: displayedWord,
+          avoidLeadWords,
           domainInterests: activeInterests,
           dateKey: todayCycleKey,
           dailyRefreshHour: refreshHour,
@@ -520,27 +574,56 @@ export default function App() {
       });
       const data = await res.json();
       if (data.lesson) {
+        const incomingLesson: DailyLesson = {
+          ...data.lesson,
+          batchMode,
+        };
         setLessons((prev) => {
-          const filtered = prev.filter((l) => l.id !== data.lesson.id);
-          return [data.lesson, ...filtered];
+          const hasSeededToday = prev.some(
+            (l) => l.dateKey === todayCycleKey && l.cefrLevel === targetLevel
+          );
+          const baseList = hasSeededToday ? prev : [currentLesson, ...prev];
+          const filtered = baseList.filter((l) => l.id !== incomingLesson.id);
+          return [incomingLesson, ...filtered];
         });
       } else if (Array.isArray(data.lessons) && data.lessons.length > 0) {
         setLessons(data.lessons);
       }
       if (Array.isArray(data.newsArticles) && data.newsArticles.length > 0) {
-        setNewsArticles(data.newsArticles);
+        if (batchMode === 'more') {
+          setNewsArticles((prev) => [...prev, ...data.newsArticles].slice(0, 15));
+        } else {
+          setEarlierNewsArticles((prevEarlier) =>
+            [...newsArticles, ...prevEarlier].slice(0, 15)
+          );
+          setNewsArticles(data.newsArticles);
+        }
       }
       if (Array.isArray(data.oneLineBriefs) && data.oneLineBriefs.length > 0) {
         setOneLineBriefs(data.oneLineBriefs);
       }
       if (data.dailyBook) {
-        setDailyBook(data.dailyBook);
-      }
-      if (Array.isArray(data.previousBooks)) {
-        setPreviousBooks(data.previousBooks);
+        if (batchMode === 'more') {
+          setExtraActiveBooks((prev) => [...prev, data.dailyBook]);
+        } else {
+          setPreviousBooks((prev) =>
+            [
+              dailyBook,
+              ...extraActiveBooks,
+              ...prev.filter((b) => b.bookTitle !== dailyBook.bookTitle),
+            ].slice(0, 10)
+          );
+          setExtraActiveBooks([]);
+          setDailyBook(data.dailyBook);
+        }
       }
       if (Array.isArray(data.dailyFacts) && data.dailyFacts.length > 0) {
-        setDailyFacts(data.dailyFacts);
+        if (batchMode === 'more') {
+          setDailyFacts((prev) => [...prev, ...data.dailyFacts].slice(0, 15));
+        } else {
+          setEarlierDailyFacts((prev) => [...dailyFacts, ...prev].slice(0, 15));
+          setDailyFacts(data.dailyFacts);
+        }
       }
       if (Array.isArray(data.currentWeekPapers) && data.currentWeekPapers.length > 0) {
         setCurrentWeekPapers(data.currentWeekPapers);
@@ -561,37 +644,48 @@ export default function App() {
         },
       }));
       showToast(
-        data.notice ||
-          `Synced ${targetLevel} curriculum & saved to local storage.`
+        batchMode === 'more'
+          ? `Added +5 More ${targetLevel} Vocab, 5 Grammar & 10 Exercises (saved to Calendar).`
+          : data.notice ||
+              `Synced new 5 ${targetLevel} Vocab (earlier data saved in collapsed drawer).`
       );
     } catch {
-      const existingTodayCount = lessons.filter((l) => l.dateKey === todayCycleKey).length;
       const fallbackBundle = generateDynamicSeedEcosystem(
         targetLevel,
         todayCycleKey,
         todayWeekKey,
         lessons.length + 1,
         avoidLeadWords,
-        activeInterests
+        activeInterests,
+        batchMode
       );
-      setLessons((prev) => [fallbackBundle.lesson, ...prev]);
-      setNewsArticles((prev) =>
-        existingTodayCount > 0
-          ? [...fallbackBundle.newsArticles, ...prev].slice(0, 15)
-          : fallbackBundle.newsArticles
-      );
-      setOneLineBriefs(fallbackBundle.oneLineBriefs);
-      if (existingTodayCount > 0 && dailyBook) {
-        setPreviousBooks((prev) =>
-          [dailyBook, ...prev.filter((b) => b.bookTitle !== dailyBook.bookTitle)].slice(0, 10)
+      setLessons((prev) => {
+        const hasSeededToday = prev.some(
+          (l) => l.dateKey === todayCycleKey && l.cefrLevel === targetLevel
         );
+        const baseList = hasSeededToday ? prev : [currentLesson, ...prev];
+        return [{ ...fallbackBundle.lesson, batchMode }, ...baseList];
+      });
+      if (batchMode === 'more') {
+        setNewsArticles((prev) => [...prev, ...fallbackBundle.newsArticles].slice(0, 15));
+        setExtraActiveBooks((prev) => [...prev, fallbackBundle.dailyBook]);
+        setDailyFacts((prev) => [...prev, ...fallbackBundle.dailyFacts].slice(0, 15));
+      } else {
+        setEarlierNewsArticles((prev) => [...newsArticles, ...prev].slice(0, 15));
+        setNewsArticles(fallbackBundle.newsArticles);
+        setPreviousBooks((prev) =>
+          [
+            dailyBook,
+            ...extraActiveBooks,
+            ...prev.filter((b) => b.bookTitle !== dailyBook.bookTitle),
+          ].slice(0, 10)
+        );
+        setExtraActiveBooks([]);
+        setDailyBook(fallbackBundle.dailyBook);
+        setEarlierDailyFacts((prev) => [...dailyFacts, ...prev].slice(0, 15));
+        setDailyFacts(fallbackBundle.dailyFacts);
       }
-      setDailyBook(fallbackBundle.dailyBook);
-      setDailyFacts((prev) =>
-        existingTodayCount > 0
-          ? [...fallbackBundle.dailyFacts, ...prev].slice(0, 15)
-          : fallbackBundle.dailyFacts
-      );
+      setOneLineBriefs(fallbackBundle.oneLineBriefs);
       setCurrentWeekPapers(fallbackBundle.researchPapers.slice(0, 2));
       setActiveCycleDateKey(todayCycleKey);
       setProfile((prev) => ({
@@ -605,10 +699,220 @@ export default function App() {
           [`${todayCycleKey}_${targetLevel}`]: new Date().toISOString(),
         },
       }));
-      showToast(`Synced ${targetLevel} curriculum locally.`);
+      showToast(
+        batchMode === 'more'
+          ? `Added +5 More ${targetLevel} Vocab, 5 Grammar & 10 Exercises locally.`
+          : `Synced new 5 ${targetLevel} Vocab locally (earlier data moved to collapsed drawer).`
+      );
     } finally {
       setIsGeneratingDailyCycle(false);
     }
+  };
+
+  // News Section: Sync Button — Imports current active Academy vocabulary (all 5 or 10 words) and applies them onto the news articles
+  const handleSyncVocabToNews = async () => {
+    setIsSyncingNews(true);
+    const activeVocab = todayAcademyAgg.allVocab;
+    const activeGrammar = todayAcademyAgg.allGrammar;
+    const updatedArticles = applyCurrentVocabToNewsArticles(
+      newsArticles,
+      activeVocab,
+      activeGrammar
+    );
+    setNewsArticles(updatedArticles);
+
+    try {
+      await fetch('/api/news/sync-vocab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vocab: activeVocab,
+          grammar: activeGrammar,
+        }),
+      });
+    } catch {
+      // Saved locally
+    } finally {
+      setIsSyncingNews(false);
+      showToast(
+        `Synced & applied ${activeVocab.length} current Academy vocabulary words into News articles.`
+      );
+    }
+  };
+
+  // News Section: Search Button — Finds updated news on a topic and uses the current active Academy vocabulary
+  const handleSearchUpdatedNews = async (query: string) => {
+    setIsSyncingNews(true);
+    const activeVocab = todayAcademyAgg.allVocab;
+    const activeGrammar = todayAcademyAgg.allGrammar;
+    const searchTopic =
+      query.trim() || profile.domainInterests?.news?.[0] || 'Global Technology & Economy';
+
+    try {
+      const res = await fetch('/api/news/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: searchTopic,
+          vocab: activeVocab,
+          grammar: activeGrammar,
+          cefrLevel: profile.cefrLevel,
+          dateKey: todayCycleKey,
+        }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.newsArticles) && data.newsArticles.length > 0) {
+        setEarlierNewsArticles((prev) => [...newsArticles, ...prev].slice(0, 15));
+        setNewsArticles(data.newsArticles);
+        showToast(
+          `Found updated news for "${searchTopic}" with ${activeVocab.length} active vocab applied.`
+        );
+        return;
+      }
+    } catch {
+      // Fall back to deterministic local synthesis with active vocab woven in
+    } finally {
+      setIsSyncingNews(false);
+    }
+
+    const baseBundle = generateDynamicSeedEcosystem(
+      profile.cefrLevel,
+      todayCycleKey,
+      todayWeekKey,
+      newsArticles.length + earlierNewsArticles.length + 1,
+      [],
+      {
+        ...(profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests),
+        news: [searchTopic, `${searchTopic} · Market & Policy`, `${searchTopic} · Frontier`],
+      },
+      'sync'
+    );
+    const searchedWithVocab = applyCurrentVocabToNewsArticles(
+      baseBundle.newsArticles,
+      activeVocab,
+      activeGrammar,
+      searchTopic
+    );
+    setEarlierNewsArticles((prev) => [...newsArticles, ...prev].slice(0, 15));
+    setNewsArticles(searchedWithVocab);
+    showToast(
+      `Found updated news for "${searchTopic}" using your ${activeVocab.length} active Academy vocab words.`
+    );
+  };
+
+  // News Section: Bottom More Button — Generates 3 more vocab-integrated news articles and ADDS them (does not replace)
+  const handleMoreNews = () => {
+    const activeVocab = todayAcademyAgg.allVocab;
+    const activeGrammar = todayAcademyAgg.allGrammar;
+    const bundle = generateDynamicSeedEcosystem(
+      profile.cefrLevel,
+      todayCycleKey,
+      todayWeekKey,
+      newsArticles.length + earlierNewsArticles.length + 2,
+      [],
+      profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests,
+      'more'
+    );
+    const extraArticles = applyCurrentVocabToNewsArticles(
+      bundle.newsArticles,
+      activeVocab,
+      activeGrammar
+    ).map((a, idx) => ({
+      ...a,
+      id: `news-more-${Date.now()}-${idx}`,
+      batchMode: 'more' as const,
+    }));
+    setNewsArticles((prev) => [...prev, ...extraArticles]);
+    showToast(
+      `Added +${extraArticles.length} more news articles with ${activeVocab.length} Academy vocab words applied.`
+    );
+  };
+
+  // Books Section: Sync (replaces active book & moves old to collapsed Earlier Generated Data) vs More (adds +1 book)
+  const handleSyncBook = () => {
+    const bundle = generateDynamicSeedEcosystem(
+      profile.cefrLevel,
+      todayCycleKey,
+      todayWeekKey,
+      previousBooks.length + extraActiveBooks.length + 2,
+      [],
+      profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests,
+      'sync'
+    );
+    setPreviousBooks((prev) =>
+      [
+        dailyBook,
+        ...extraActiveBooks,
+        ...prev.filter((b) => b.bookTitle !== dailyBook.bookTitle),
+      ].slice(0, 10)
+    );
+    setExtraActiveBooks([]);
+    setDailyBook({
+      ...bundle.dailyBook,
+      id: `book-sync-${Date.now()}`,
+      batchMode: 'sync',
+    });
+    showToast('Synced new daily book (earlier book moved to collapsed drawer).');
+  };
+
+  const handleMoreBook = () => {
+    const bundle = generateDynamicSeedEcosystem(
+      profile.cefrLevel,
+      todayCycleKey,
+      todayWeekKey,
+      previousBooks.length + extraActiveBooks.length + 3,
+      [],
+      profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests,
+      'more'
+    );
+    const nextBook: BookWisdomItem = {
+      ...bundle.dailyBook,
+      id: `book-more-${Date.now()}`,
+      batchMode: 'more',
+    };
+    setExtraActiveBooks((prev) => [...prev, nextBook]);
+    showToast(`Added "${nextBook.bookTitle}" to active Books.`);
+  };
+
+  // Dashboard 3 Daily Facts: Sync (replaces 3 facts & moves old to collapsed drawer) vs More (adds +3 facts)
+  const handleSyncFacts = () => {
+    const bundle = generateDynamicSeedEcosystem(
+      profile.cefrLevel,
+      todayCycleKey,
+      todayWeekKey,
+      dailyFacts.length + earlierDailyFacts.length + 2,
+      [],
+      profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests,
+      'sync'
+    );
+    setEarlierDailyFacts((prev) => [...dailyFacts, ...prev].slice(0, 15));
+    setDailyFacts(
+      bundle.dailyFacts.map((f, i) => ({
+        ...f,
+        id: `fact-sync-${Date.now()}-${i}`,
+        batchMode: 'sync',
+      }))
+    );
+    showToast('Synced 3 new Daily Facts (earlier facts moved to collapsed drawer).');
+  };
+
+  const handleMoreFacts = () => {
+    const bundle = generateDynamicSeedEcosystem(
+      profile.cefrLevel,
+      todayCycleKey,
+      todayWeekKey,
+      dailyFacts.length + earlierDailyFacts.length + 3,
+      [],
+      profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests,
+      'more'
+    );
+    const extraFacts = bundle.dailyFacts.map((f, i) => ({
+      ...f,
+      id: `fact-more-${Date.now()}-${i}`,
+      batchMode: 'more' as const,
+    }));
+    setDailyFacts((prev) => [...prev, ...extraFacts]);
+    showToast('Added +3 more Daily Facts.');
   };
 
   // Automatic 4:00 AM (or user-configured dailyRefreshHour) Daily Refresh Rollover:
@@ -623,7 +927,7 @@ export default function App() {
 
     if ((cycleRolledOver || (hasPastDayLessons && !hasTodayLesson)) && !isGeneratingDailyCycle) {
       setActiveCycleDateKey(todayCycleKey);
-      handleTeachMeDailyCycle(true, profile.cefrLevel, profile.domainInterests, true);
+      handleTeachMeDailyCycle(true, profile.cefrLevel, profile.domainInterests, true, 'sync');
     }
   }, [todayCycleKey, activeCycleDateKey, lessons.length]);
 
@@ -698,7 +1002,7 @@ export default function App() {
 
     // If autoSaveMistakesToVault is enabled in Settings, automatically bookmark missed exercise concepts
     if (profile.autoSaveMistakesToVault ?? true) {
-      currentLesson.exercises.forEach((ex, idx) => {
+      todayAcademyAgg.allExercises.forEach((ex, idx) => {
         if (userAnswers[idx] !== ex.correctIndex) {
           const title = `Review: ${ex.targetRef}`;
           if (!savedTitles.has(title)) {
@@ -716,8 +1020,8 @@ export default function App() {
 
     await handleAwardPoints(
       'COMPLETE_EXERCISES',
-      `${todayCycleKey}_${profile.cefrLevel}_COMPLETE_EXERCISES`,
-      `Completed 10 Exercises (${scoreCorrect}/${scoreTotal})`,
+      `${todayCycleKey}_${profile.cefrLevel}_COMPLETE_EXERCISES_${scoreTotal}`,
+      `Completed ${scoreTotal} Exercises (${scoreCorrect}/${scoreTotal})`,
       scoreCorrect * 5
     );
 
@@ -749,13 +1053,16 @@ export default function App() {
     );
   };
 
-  const handleRotateWeeklyResearch = async (queryTopic: string) => {
+  const handleRotateWeeklyResearch = async (
+    queryTopic: string,
+    mode: 'sync' | 'more' = 'sync'
+  ) => {
     setIsRotatingResearch(true);
     try {
       const res = await fetch('/api/research/rotate-week', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ queryTopic }),
+        body: JSON.stringify({ queryTopic, batchMode: mode }),
       });
       const data = await res.json();
       if (Array.isArray(data.currentWeekPapers)) {
@@ -764,9 +1071,31 @@ export default function App() {
       if (Array.isArray(data.previousResearchPapers)) {
         setPreviousResearchPapers(data.previousResearchPapers);
       }
-      showToast('Rotated weekly research papers.');
+      showToast(
+        mode === 'more'
+          ? 'Added +2 more research papers to active list.'
+          : 'Synced 2 new research papers (earlier papers moved to collapsed drawer).'
+      );
     } catch {
-      showToast('Rotated weekly research papers locally.');
+      const fallbackPapers = generateDynamicSeedEcosystem(
+        profile.cefrLevel,
+        todayCycleKey,
+        todayWeekKey,
+        currentWeekPapers.length + previousResearchPapers.length + 1,
+        [],
+        profile.domainInterests || DEFAULT_USER_PROFILE.domainInterests,
+        mode
+      ).researchPapers.slice(0, 2);
+      if (mode === 'more') {
+        setCurrentWeekPapers((prev) => [...prev, ...fallbackPapers]);
+        showToast('Added +2 more research papers locally.');
+      } else {
+        setPreviousResearchPapers((prev) =>
+          [...currentWeekPapers, ...prev].slice(0, 25)
+        );
+        setCurrentWeekPapers(fallbackPapers);
+        showToast('Synced 2 new research papers locally.');
+      }
     } finally {
       setIsRotatingResearch(false);
     }
@@ -829,11 +1158,15 @@ export default function App() {
       profile,
       lessons,
       newsArticles,
+      earlierNewsArticles,
       oneLineBriefs,
       currentWeekPapers,
       previousResearchPapers,
       dailyBook,
+      extraActiveBooks,
+      previousBooks,
       dailyFacts,
+      earlierDailyFacts,
       savedItems,
       pointsLedger,
     };
@@ -881,8 +1214,12 @@ export default function App() {
     setPointsLedger([]);
     setPreviousResearchPapers([]);
     setNewsArticles(INITIAL_NEWS_ARTICLES.map((a) => ({ ...a, isRead: false })));
+    setEarlierNewsArticles([]);
     setDailyBook({ ...INITIAL_DAILY_BOOK, dateKey: nowKey, isRead: false });
+    setExtraActiveBooks([]);
+    setPreviousBooks([]);
     setDailyFacts(INITIAL_DAILY_FACTS);
+    setEarlierDailyFacts([]);
 
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(LOCAL_STORAGE_KEY);
@@ -1216,9 +1553,12 @@ export default function App() {
               lessons={lessons}
               pointsLedger={pointsLedger}
               dailyFacts={dailyFacts}
+              earlierFacts={earlierDailyFacts}
               onNavigate={(view) => setActiveNav(view as NavSection)}
               onOpenPlacementTest={() => setPlacementTestOpen(true)}
-              onTriggerTeachLesson={() => handleTeachMeDailyCycle(true)}
+              onTriggerTeachLesson={() => handleTeachMeDailyCycle(true, undefined, undefined, false, 'sync')}
+              onSyncFacts={handleSyncFacts}
+              onMoreFacts={handleMoreFacts}
             />
           )}
 
@@ -1227,7 +1567,7 @@ export default function App() {
               profile={profile}
               lessons={lessons}
               onNavigate={(view) => setActiveNav(view as NavSection)}
-              onTriggerTeachLesson={() => handleTeachMeDailyCycle(true)}
+              onTriggerTeachLesson={() => handleTeachMeDailyCycle(true, undefined, undefined, false, 'sync')}
             />
           )}
 
@@ -1239,15 +1579,17 @@ export default function App() {
               isGenerating={isGeneratingDailyCycle}
               alreadyGeneratedToday={alreadyGeneratedTodayForCurrentLevel}
               refreshCountdownLabel={`Resets ${refreshInfo.refreshHourLabel} (${refreshInfo.hoursRemaining}h ${refreshInfo.minutesRemaining}m)`}
-              onGenerateLesson={(force) => handleTeachMeDailyCycle(force, profile.cefrLevel)}
+              onGenerateLesson={(force, mode = 'sync') =>
+                handleTeachMeDailyCycle(force, profile.cefrLevel, undefined, true, mode)
+              }
               onSubmitExerciseScore={handleSubmitExerciseScore}
               onCompleteSectionTask={(taskType) =>
                 handleAwardPoints(
                   taskType,
-                  `${currentLesson.dateKey}_${currentLesson.cefrLevel}_${taskType}`,
+                  `${currentLesson.dateKey}_${currentLesson.cefrLevel}_${taskType}_${todayAcademyAgg.allVocab.length}`,
                   taskType === 'READ_VOCAB'
-                    ? `Read 5 ${currentLesson.cefrLevel} Vocabulary Cards`
-                    : `Read 5 ${currentLesson.cefrLevel} Grammar Rules`
+                    ? `Read ${todayAcademyAgg.allVocab.length} ${currentLesson.cefrLevel} Vocabulary Cards`
+                    : `Read ${todayAcademyAgg.allGrammar.length} ${currentLesson.cefrLevel} Grammar Rules`
                 )
               }
               onSaveItem={handleSaveItem}
@@ -1258,10 +1600,17 @@ export default function App() {
           {activeNav === 'news' && (
             <NewsView
               articles={newsArticles}
+              earlierArticles={earlierNewsArticles}
               oneLineBriefs={oneLineBriefs}
               interests={profile.domainInterests?.news || profile.interests}
+              currentVocab={todayAcademyAgg.allVocab}
+              currentGrammar={todayAcademyAgg.allGrammar}
               showBengali={profile.bengaliHints}
+              isSyncingNews={isSyncingNews}
               refreshCountdownLabel={`Resets ${refreshInfo.refreshHourLabel} (${refreshInfo.hoursRemaining}h ${refreshInfo.minutesRemaining}m)`}
+              onSyncVocabToNews={handleSyncVocabToNews}
+              onSearchUpdatedNews={handleSearchUpdatedNews}
+              onMoreNews={handleMoreNews}
               onMarkArticleRead={(articleId) => {
                 const found = newsArticles.find((a) => a.id === articleId);
                 handleMarkArticleRead(articleId, found?.title || 'News Digest');
@@ -1279,9 +1628,10 @@ export default function App() {
               profile={profile}
               showBengali={profile.bengaliHints}
               isFetchingArxiv={isRotatingResearch}
-              onRotateWeeklyResearch={(topic) =>
+              onRotateWeeklyResearch={(topic, mode = 'sync') =>
                 handleRotateWeeklyResearch(
-                  topic || profile.domainInterests?.research?.[0] || 'AI Safety'
+                  topic || profile.domainInterests?.research?.[0] || 'AI Safety',
+                  mode
                 )
               }
               onToggleRead={handleTogglePaperRead}
@@ -1295,15 +1645,28 @@ export default function App() {
           {activeNav === 'books' && (
             <BooksAndWisdomView
               dailyBook={dailyBook}
+              extraActiveBooks={extraActiveBooks}
               previousBooks={previousBooks}
+              isGenerating={isGeneratingDailyCycle}
               refreshCountdownLabel={`Resets ${refreshInfo.refreshHourLabel} (${refreshInfo.hoursRemaining}h ${refreshInfo.minutesRemaining}m)`}
-              onMarkBookRead={() =>
+              onSyncBook={handleSyncBook}
+              onMoreBook={handleMoreBook}
+              onMarkBookRead={(bookId, bookTitle) => {
+                const targetId = bookId || dailyBook.id;
+                const targetTitle = bookTitle || dailyBook.bookTitle;
+                if (targetId === dailyBook.id) {
+                  setDailyBook((prev) => ({ ...prev, isRead: true }));
+                } else {
+                  setExtraActiveBooks((prev) =>
+                    prev.map((b) => (b.id === targetId ? { ...b, isRead: true } : b))
+                  );
+                }
                 handleAwardPoints(
                   'READ_BOOK',
-                  dailyBook.id,
-                  `Read Daily Book: ${dailyBook.bookTitle}`
-                )
-              }
+                  targetId,
+                  `Read Daily Book: ${targetTitle}`
+                );
+              }}
               onNavigateInterests={() => setActiveNav('interests')}
               onSaveItem={handleSaveItem}
               savedTitles={savedTitles}

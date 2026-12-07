@@ -12,6 +12,11 @@ import {
   Clock,
   Calendar as CalendarIcon,
   Lightbulb,
+  RefreshCw,
+  Plus,
+  History,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   calculateLevelProgress,
@@ -31,9 +36,12 @@ interface DashboardViewProps {
   lessons: DailyLesson[];
   pointsLedger: PointEvent[];
   dailyFacts: DailyFact[];
+  earlierFacts?: DailyFact[];
   onNavigate: (view: string) => void;
   onOpenPlacementTest: () => void;
   onTriggerTeachLesson: () => void;
+  onSyncFacts?: () => void;
+  onMoreFacts?: () => void;
 }
 
 export function DashboardView({
@@ -41,10 +49,15 @@ export function DashboardView({
   lessons,
   pointsLedger,
   dailyFacts,
+  earlierFacts = [],
   onNavigate,
   onOpenPlacementTest,
   onTriggerTeachLesson,
+  onSyncFacts,
+  onMoreFacts,
 }: DashboardViewProps) {
+  const [previouslyEarlierExpanded, setPreviouslyEarlierExpanded] = useState<boolean>(false);
+  const [factsEarlierExpanded, setFactsEarlierExpanded] = useState<boolean>(false);
   const refreshHour = profile.dailyRefreshHour ?? 4;
   const todayKey = getStudyCycleDateKey(new Date(), refreshHour);
   const refreshInfo = getNext4AmRefreshInfo(new Date(), refreshHour);
@@ -373,17 +386,36 @@ export function DashboardView({
         data-testid="dashboard-previously-section"
         className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-3"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
             Previously:
           </h2>
-          {selectedLesson && (
-            <span className="text-xs font-mono-tabular text-zinc-500">
-              {selectedLesson.dateKey} · {selectedLesson.cefrLevel} ·{' '}
-              {dayAgg.syncCount > 1 ? `${dayAgg.syncCount} Syncs · ` : ''}
-              {hasScore ? `${correctCount}/${totalCount}` : `0/${dayAgg.allExercises.length || 10}`}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {dayAgg.previousLessons.length > 0 && (
+              <button
+                type="button"
+                data-testid="dashboard-previously-toggle-earlier-btn"
+                onClick={() => setPreviouslyEarlierExpanded((prev) => !prev)}
+                className="px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <History className="w-3 h-3" />
+                <span>
+                  Earlier Generated Data ({dayAgg.earlierVocab.length} Vocab)
+                </span>
+                {previouslyEarlierExpanded ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
+              </button>
+            )}
+            {selectedLesson && (
+              <span className="text-xs font-mono-tabular text-zinc-500">
+                {selectedLesson.dateKey} · {selectedLesson.cefrLevel} ·{' '}
+                {hasScore ? `${correctCount}/${totalCount}` : `0/${dayAgg.allExercises.length || 10}`}
+              </span>
+            )}
+          </div>
         </div>
 
         {!selectedLesson ? (
@@ -400,45 +432,118 @@ export function DashboardView({
             </button>
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
-              <span className="font-mono-tabular text-[11px] text-zinc-500">
-                {dayAgg.allVocab.length} Vocab ({selectedLesson.dateKey})
-              </span>
-              <p className="font-medium text-zinc-900 dark:text-zinc-100">
-                {dayAgg.allVocab.map((v) => v.word).join(' · ')}
-              </p>
+          <div className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
+                <span className="font-mono-tabular text-[11px] text-zinc-500">
+                  {dayAgg.allVocab.length} Active Vocab ({selectedLesson.dateKey})
+                </span>
+                <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                  {dayAgg.allVocab.map((v) => v.word).join(' · ')}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
+                <span className="font-mono-tabular text-[11px] text-zinc-500">
+                  {dayAgg.allGrammar.length} Active Grammar ({selectedLesson.cefrLevel} · {accuracyPercent}%)
+                </span>
+                <p className="font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2">
+                  {dayAgg.allGrammar.map((g, i) => `R${i + 1}: ${g.ruleTitle}`).join(' · ')}
+                </p>
+              </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1">
-              <span className="font-mono-tabular text-[11px] text-zinc-500">
-                {dayAgg.allGrammar.length} Grammar ({selectedLesson.cefrLevel} · {accuracyPercent}%)
-              </span>
-              <p className="font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2">
-                {dayAgg.allGrammar.map((g, i) => `R${i + 1}: ${g.ruleTitle}`).join(' · ')}
-              </p>
-            </div>
+            {previouslyEarlierExpanded && dayAgg.previousLessons.length > 0 && (
+              <div
+                data-testid="dashboard-previously-earlier-panel"
+                className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-xs space-y-1.5"
+              >
+                <span className="font-mono-tabular text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  Earlier Generated Data ({dayAgg.earlierVocab.length} Vocab · {dayAgg.earlierGrammar.length} Grammar)
+                </span>
+                <p className="text-zinc-800 dark:text-zinc-200">
+                  <strong>Vocab:</strong> {dayAgg.earlierVocab.map((v) => v.word).join(' · ')}
+                </p>
+                <p className="text-zinc-700 dark:text-zinc-300">
+                  <strong>Grammar:</strong> {dayAgg.earlierGrammar.map((g) => g.ruleTitle).join(' · ')}
+                </p>
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* Bottom Row: Three Facts Each Day (plus Previous Synced Facts if synced multiple times) */}
+      {/* Bottom Row: Three Facts Each Day (plus Collapsed Earlier Synced Facts & More Button) */}
       <section
         aria-label="Three Daily Facts"
         data-testid="dashboard-daily-facts"
         className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] p-5 space-y-4"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Lightbulb className="w-4 h-4 text-amber-500" />
             <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
               3 Daily Facts
             </h2>
+            <span className="text-xs font-mono-tabular text-emerald-700 dark:text-emerald-400 font-semibold">
+              ({dailyFacts.length} Active)
+            </span>
           </div>
-          <span className="text-xs font-mono-tabular text-zinc-500">
-            {todayKey} ({dailyFacts.length})
-          </span>
+          <div className="flex items-center gap-2">
+            {earlierFacts.length > 0 && (
+              <button
+                type="button"
+                data-testid="facts-toggle-earlier-btn"
+                onClick={() => setFactsEarlierExpanded((prev) => !prev)}
+                className="px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <History className="w-3 h-3" />
+                <span>Earlier Generated Data ({earlierFacts.length})</span>
+                {factsEarlierExpanded ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
+              </button>
+            )}
+            {onSyncFacts && (
+              <button
+                type="button"
+                data-testid="facts-sync-btn"
+                onClick={onSyncFacts}
+                className="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Sync</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {factsEarlierExpanded && earlierFacts.length > 0 && (
+          <div
+            data-testid="facts-earlier-data-panel"
+            className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-2.5"
+          >
+            <span className="text-xs font-bold text-amber-900 dark:text-amber-300 block">
+              Earlier Generated Facts (Replaced by Sync)
+            </span>
+            <div className="grid md:grid-cols-3 gap-3">
+              {earlierFacts.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1 text-xs"
+                >
+                  <span className="text-[10px] font-mono-tabular text-amber-700 dark:text-amber-400">
+                    {item.category}
+                  </span>
+                  <h4 className="font-bold text-zinc-900 dark:text-zinc-100">{item.title}</h4>
+                  <p className="text-zinc-600 dark:text-zinc-300">{item.fact}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="grid md:grid-cols-3 gap-4">
           {dailyFacts.map((item, idx) => (
@@ -447,7 +552,7 @@ export function DashboardView({
               className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/50 p-4 space-y-1.5"
             >
               <div className="flex items-center justify-between text-[11px] font-mono-tabular text-emerald-700 dark:text-emerald-400 font-semibold">
-                <span>{idx < 3 ? `FACT #${idx + 1}` : `PREV #${idx - 2}`}</span>
+                <span>FACT #{idx + 1}</span>
                 <span>{item.category}</span>
               </div>
               <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
@@ -459,6 +564,23 @@ export function DashboardView({
             </article>
           ))}
         </div>
+
+        {onMoreFacts && (
+          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-3">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+              Currently showing {dailyFacts.length} active facts. Add 3 more without replacing:
+            </span>
+            <button
+              type="button"
+              data-testid="facts-more-btn"
+              onClick={onMoreFacts}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>More (+3 Facts)</span>
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

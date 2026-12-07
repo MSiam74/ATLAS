@@ -4,6 +4,9 @@ import {
   ArrowRight,
   Sparkles,
   Calendar as CalendarIcon,
+  History,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   buildMonthCalendarGrid,
@@ -48,6 +51,7 @@ export function CalendarView({
   const year = Number(todayKey.split('-')[0]) || 2026;
   const month = (Number(todayKey.split('-')[1]) || 12) - 1;
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
+  const [earlierCalendarExpanded, setEarlierCalendarExpanded] = useState<boolean>(false);
 
   // Only the exact days of this 1 month (1..daysInMonth)
   const cells = useMemo(
@@ -193,7 +197,7 @@ export function CalendarView({
             </h2>
             {activeLesson && (
               <span className="text-xs font-mono-tabular text-emerald-600 dark:text-emerald-400">
-                · {activeLesson.cefrLevel}
+                · {activeLesson.cefrLevel} · {dayAgg.allVocab.length} Vocab Saved
               </span>
             )}
           </div>
@@ -226,7 +230,7 @@ export function CalendarView({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-mono-tabular">
                 <span className="text-zinc-500">
-                  Exercises {dayAgg.syncCount > 1 ? `(${dayAgg.syncCount} Syncs)` : ''}
+                  Exercises ({dayAgg.allExercises.length})
                 </span>
                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                   {hasScore ? `${correctCount}/${totalCount}` : `0/${dayAgg.allExercises.length || 10}`}
@@ -286,6 +290,66 @@ export function CalendarView({
                 </ul>
               </div>
             </div>
+
+            {/* Collapsed Earlier Generated Data option in Calendar when Sync replaced older data */}
+            {dayAgg.previousLessons.length > 0 && (
+              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 space-y-2.5">
+                <button
+                  type="button"
+                  data-testid="calendar-toggle-earlier-btn"
+                  aria-expanded={earlierCalendarExpanded}
+                  onClick={() => setEarlierCalendarExpanded((prev) => !prev)}
+                  className="flex items-center justify-between w-full px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <History className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      Earlier Generated Data ({dayAgg.earlierVocab.length} Vocab · {dayAgg.earlierGrammar.length} Grammar)
+                    </span>
+                  </span>
+                  {earlierCalendarExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {earlierCalendarExpanded && (
+                  <div
+                    data-testid="calendar-earlier-data-panel"
+                    className="grid md:grid-cols-2 gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 p-3.5 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <p className="font-bold text-zinc-700 dark:text-zinc-300">
+                        Earlier Vocab ({dayAgg.earlierVocab.length})
+                      </p>
+                      <ul className="divide-y divide-zinc-200/70 dark:divide-zinc-800/70">
+                        {dayAgg.earlierVocab.map((v, i) => (
+                          <li key={`${v.word}-${i}`} className="py-1 flex items-center justify-between">
+                            <span>
+                              {i + 1}. {v.word}
+                            </span>
+                            <span className="font-mono-tabular text-zinc-500">{v.cefrTag}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-bold text-zinc-700 dark:text-zinc-300">
+                        Earlier Grammar ({dayAgg.earlierGrammar.length})
+                      </p>
+                      <ul className="divide-y divide-zinc-200/70 dark:divide-zinc-800/70">
+                        {dayAgg.earlierGrammar.map((g, i) => (
+                          <li key={`${g.ruleTitle}-${i}`} className="py-1 truncate">
+                            R{i + 1}. {g.ruleTitle}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <p className="text-xs font-mono-tabular text-zinc-500 dark:text-zinc-400">
